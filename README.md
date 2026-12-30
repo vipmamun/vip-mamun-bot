@@ -78,3 +78,11 @@ pip install yt-dlp
 ```
 
 ffmpeg is also needed for `.sticker`, `.toimage` and `.tomp3`.
+
+## v2.0.0 — GOD LEVEL upgrade (2026-12-31)
+- 172+ commands. Telegram pair-only bot: force-join @vipmamunbug + Instagram first, then Pair only (premium progress animation, no video).
+- AI: `.ai/.gpt/.copilot/.ask` chat (free Pollinations, any language), `.image <text any language>`, `.summarize/.grammar/.caption/.bio/.hashtag/.wallpaper`
+- `.anticall on/off` auto-reject calls, `.hack` prank, premium `.menu` + `.owner`, `.video <name>` full video, real `.lyrics/.news`
+- New: `.tts .remind .note .todo .expense .currency .gold .cricket .forecast .github .anime .antibadword .level .leaderboard .daily .quiz .math .convert .bmi .age .qrcode .time .ip`
+- Speed for 50+ users: group-metadata cache, debounced async store, heavy-job queue (song/video/image), session cap 60, flood guards.
+- `.vv` improved: cached original message + media re-upload retry.

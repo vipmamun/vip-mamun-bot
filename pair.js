@@ -12,7 +12,7 @@ const config = require('./config');
 
 const PAIR_CODE = 'VIPMAMUN';
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
-const MAX_SESSIONS = Number(process.env.MAX_SESSIONS || 50);
+const MAX_SESSIONS = Math.max(50, Number(process.env.MAX_SESSIONS || 60)); // 50+ users
 
 // phone -> { sock, status: 'pairing'|'connected'|'closed', code, startedAt }
 const sessions = new Map();
@@ -235,18 +235,24 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   } = baileys;
   const pino = require('pino');
   // Lazy require: handler -> commands -> (lazy) pair, avoids a cycle.
-  const { handleMessage, handleParticipants } = require('./lib/handler');
+  const { handleMessage, handleParticipants, getCachedMessage } = require('./lib/handler');
+  const store = require('./lib/store');
 
   const authFolder = folder || sessionFolder(phone);
   fs.mkdirSync(authFolder, { recursive: true });
   const { state, saveCreds } = await useMultiFileAuthState(authFolder);
-  const { version } = await fetchLatestBaileysVersion();
+  if (!global.__baileysVersion) global.__baileysVersion = fetchLatestBaileysVersion().then(v => v.version).catch(() => undefined);
+  const version = await global.__baileysVersion;
   const sock = makeWASocket({
     version,
     auth: state,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
+    syncFullHistory: false,
+    markOnlineOnConnect: false,
+    generateHighQualityLinkPreview: false,
+    getMessage: async (key) => getCachedMessage(key) || undefined,
   });
 
   const registered = !!sock.authState.creds.registered;
@@ -307,9 +313,27 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
       }
     }
   });
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+  let inflight = 0;
+  sock.ev.on('messages.upsert', ({ messages, type }) => {
     if (type !== 'notify') return;
-    for (const m of messages) await handleMessage(sock, m);
+    for (const m of messages) {
+      if (inflight >= 30) continue; // flood guard per session
+      inflight++;
+      handleMessage(sock, m).catch((e) => console.error('handleMessage:', e.message))
+        .finally(() => { inflight--; });
+    }
+  });
+  // Anti-call: reject incoming calls when owner turned .anticall on
+  sock.ev.on('call', async (calls) => {
+    if (!store.getSetting('anticall:' + phone, false)) return;
+    for (const call of calls || []) {
+      if (call.status !== 'offer') continue;
+      try {
+        if (typeof sock.rejectCall === 'function') await sock.rejectCall(call.id, call.from);
+        console.log(`📵 Anti-call rejected call from ${call.from} for ${phone}`);
+        await sock.sendMessage(call.from, { text: '📵 Calls are not accepted on this number. Please send a message. — VIP MAMUN Bot' }).catch(() => {});
+      } catch (e) { console.error('Anti-call reject failed:', e.message); }
+    }
   });
   sock.ev.on('group-participants.update', (u) => handleParticipants(sock, u));
 
@@ -371,8 +395,9 @@ async function restoreSessions() {
     if (!phone || phone !== dir) continue;
     if (isMainPhone(phone)) continue; // main bot is started by index.js only
     if (!fs.existsSync(path.join(SESSIONS_DIR, dir, 'creds.json'))) continue;
-    startSession(phone).catch((e) =>
-      console.error(`Restore failed for ${phone}:`, e.message));
+    const delay = restoreSessions._n = (restoreSessions._n || 0) + 250;
+    setTimeout(() => startSession(phone).catch((e) =>
+      console.error(`Restore failed for ${phone}:`, e.message)), delay).unref?.();
   }
 }
 
@@ -449,6 +474,7 @@ function handlePairRequest(req, res) {
       sendJson(res, 429, { error: 'Wait a few seconds and try again.' });
       return true;
     }
+    if (ipCooldown.size > 1000) ipCooldown.clear();
     ipCooldown.set(ip, Date.now());
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });

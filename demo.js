@@ -76,6 +76,22 @@ async function say(sender, text, name) {
   await say(RAHUL, '.guess 50', 'Rahul');
   await say(OWNER, '.poll Best game? | Snake | Ludo', 'VIP MAMUN');
   await say(OWNER, '.groupstats', 'VIP MAMUN');
+  await say(RAHUL, '.owner', 'Rahul');
+  await say(RAHUL, '.level', 'Rahul');
+  await say(RAHUL, '.daily', 'Rahul');
+  await say(RAHUL, '.note add Buy milk', 'Rahul');
+  await say(RAHUL, '.note list', 'Rahul');
+  await say(RAHUL, '.todo add Code bot', 'Rahul');
+  await say(RAHUL, '.expense add 500 food', 'Rahul');
+  await say(RAHUL, '.convert 10 km mi', 'Rahul');
+  await say(RAHUL, '.bmi 65 170', 'Rahul');
+  await say(RAHUL, '.age 2008-05-20', 'Rahul');
+  await say(RAHUL, '.hashtag sad anime', 'Rahul');
+  await say(RAHUL, '.quiz', 'Rahul');
+  await say(RAHUL, '.math', 'Rahul');
+  await say(OWNER, '.anticall on', 'VIP MAMUN');
+  await say(OWNER, '.antibadword add badword123', 'VIP MAMUN');
+  await say(SPAMMER, 'hey badword123 you', 'Spammer');
 
   console.log('\n--- New member joins ---');
   await handleParticipants(sock, { id: GROUP, participants: ['916666666666@s.whatsapp.net'], action: 'add' });
