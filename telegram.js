@@ -16,7 +16,8 @@
 const config = require('./config');
 
 const TOKEN = process.env.TELEGRAM_TOKEN || '';
-// Force-join gate: users must join the Telegram channel before /pair.
+// Force-join gate: users must join the Telegram channel before
+// /start, /help, /menu and /pair.
 // TG_CHANNEL = @channelusername or -100xxxxxxxxxx (bot must be admin there)
 // TG_CHANNEL_URL = https://t.me/yourchannel   IG_URL = https://instagram.com/you
 const TG_CHANNEL = process.env.TG_CHANNEL || '@vipmamunbug';
@@ -24,6 +25,7 @@ const TG_CHANNEL_URL = process.env.TG_CHANNEL_URL ||
   (TG_CHANNEL.startsWith('@') ? `https://t.me/${TG_CHANNEL.slice(1)}` : '');
 const IG_URL = process.env.IG_URL || 'https://instagram.com/its_mamun_king_';
 const pendingPair = new Map(); // userId -> { chatId, arg } waiting for join
+const pendingStart = new Map(); // userId -> { chatId, cmd, name } waiting for join
 const API = TOKEN ? `https://api.telegram.org/bot${TOKEN}` : '';
 
 let started = false;
@@ -115,6 +117,21 @@ async function sendJoinGate(chatId) {
     { reply_markup: joinKeyboard() });
 }
 
+async function sendMenu(chatId, name) {
+  const { commands } = require('./lib/commands');
+  const { buildMenu } = require('./lib/menu');
+  return send(chatId, buildMenu(config, commands, name || 'User'));
+}
+
+// Returns true when the user is blocked by the force-join gate (gate sent).
+async function blockedByGate(chatId, userId, pending) {
+  if (!userId || (await isChannelMember(userId))) return false;
+  if (pending.pair) pendingPair.set(userId, pending.pair);
+  else pendingStart.set(userId, pending.start);
+  await sendJoinGate(chatId);
+  return true;
+}
+
 async function handlePair(chatId, arg) {
   const target = String(arg || '').replace(/\D/g, '');
   if (!target) {
@@ -158,10 +175,13 @@ async function handleUpdate(update) {
     if (cq.data === 'check_join' && chatId) {
       if (await isChannelMember(cq.from.id)) {
         const pending = pendingPair.get(cq.from.id);
+        const pendingCmd = pendingStart.get(cq.from.id);
         pendingPair.delete(cq.from.id);
+        pendingStart.delete(cq.from.id);
         await send(chatId, '✅ Thanks for joining!');
         if (pending) return handlePair(chatId, pending.arg);
-        return send(chatId, 'Now send: /pair 91XXXXXXXXXX');
+        if (pendingCmd?.cmd === 'menu') return sendMenu(chatId, pendingCmd.name);
+        return send(chatId, startText());
       }
       return sendJoinGate(chatId);
     }
@@ -179,22 +199,17 @@ async function handleUpdate(update) {
   const cmd = match[1].toLowerCase();
   const arg = (match[2] || '').trim();
 
-  if (cmd === 'start' || cmd === 'help') return send(chatId, startText());
+  const userId = msg.from?.id;
+  const name = msg.from?.first_name || 'User';
+  if (cmd === 'start' || cmd === 'help' || cmd === 'menu') {
+    if (await blockedByGate(chatId, userId, { start: { chatId, cmd, name } })) return;
+    return cmd === 'menu' ? sendMenu(chatId, name) : send(chatId, startText());
+  }
   if (cmd === 'pair') {
-    const userId = msg.from?.id;
-    if (userId && !(await isChannelMember(userId))) {
-      pendingPair.set(userId, { chatId, arg });
-      return sendJoinGate(chatId);
-    }
+    if (await blockedByGate(chatId, userId, { pair: { chatId, arg } })) return;
     return handlePair(chatId, arg);
   }
   if (cmd === 'owner') return send(chatId, ownerText());
-  if (cmd === 'menu') {
-    const { commands } = require('./lib/commands');
-    const { buildMenu } = require('./lib/menu');
-    const name = msg.from?.first_name || 'User';
-    return send(chatId, buildMenu(config, commands, name));
-  }
   return send(chatId, '❓ Unknown command. Send /start to see the list.');
 }
 
