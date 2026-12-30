@@ -4,7 +4,7 @@ module.exports = {
   developer: 'VIP MAMUN',
   ownerName: 'VIP MAMUN',
   // Owner number(s) with country code, digits only. Set OWNER_NUMBER env or edit here.
-  ownerNumbers: ['918509389749','918016682101'],
+  ownerNumbers: [...new Set(['918509389749','918016682101', ...(process.env.OWNER_NUMBER||'').split(/[,\s]+/)].map(n=>String(n).replace(/\D/g,'')).filter(Boolean))],
   prefix: process.env.PREFIX || '.',
   mode: process.env.BOT_MODE || 'public', // public | private
   platform: 'LINUX',
