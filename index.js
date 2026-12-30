@@ -4,6 +4,7 @@
 // Anyone else can pair their own number:
 //   Web page:  /pair   (enter number -> code VIPMAMUN)
 //   WhatsApp:  .pair 91XXXXXXXXXX
+//   Telegram:  /pair 91XXXXXXXXXX  (needs TELEGRAM_TOKEN env, see telegram.js)
 // Each user runs in sessions/<number>/ with their own bot socket.
 const http = require('http');
 const config = require('./config');
@@ -32,6 +33,9 @@ async function start() {
   }
   // Restart bots for users who paired before
   await restoreSessions();
+  // Telegram pairing bot (only if TELEGRAM_TOKEN is set)
+  const { startTelegram } = require('./telegram');
+  await startTelegram().catch((e) => console.error('Telegram start error:', e.message));
 }
 
 start().catch((e) => { console.error(e); process.exit(1); });
