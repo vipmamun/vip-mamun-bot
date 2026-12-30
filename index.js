@@ -36,7 +36,7 @@ async function start() {
     auth: state,
     logger: pino({ level: 'silent' }),
     printQRInTerminal: false,
-    browser: [config.botName, 'Chrome', '1.0.0'],
+    browser: ['Ubuntu', 'Chrome', '20.0.04'],
   });
 
   // Pairing-code login (no QR scan needed)

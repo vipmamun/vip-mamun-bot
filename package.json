@@ -1,1 +1,19 @@
-{"author":"VIP MAMUN","dependencies":{"@whiskeysockets/baileys":"^6.7.0","pino":"^9.0.0"},"description":"VIP MAMUN Bot - WhatsApp group bot by VIP MAMUN","engines":{"node":">=18"},"license":"MIT","main":"index.js","name":"vip-mamun-bot","scripts":{"demo":"node demo.js","start":"node index.js"},"version":"1.0.0"}
+{
+  "author": "VIP MAMUN",
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "pino": "^9.0.0"
+  },
+  "description": "VIP MAMUN Bot - WhatsApp group bot by VIP MAMUN",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "main": "index.js",
+  "name": "vip-mamun-bot",
+  "scripts": {
+    "demo": "node demo.js",
+    "start": "node index.js"
+  },
+  "version": "1.0.0"
+}
