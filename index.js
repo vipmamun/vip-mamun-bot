@@ -23,11 +23,13 @@ async function start() {
   // Main bot (owner's number, original session folder)
   const phone = normalizePhone(process.argv[2] || config.phoneNumber);
   if (phone) {
-    const entry = await startSession(phone, { folder: config.sessionFolder, isMain: true });
-    if (entry.code) {
-      console.log(`\n🔑 Pairing code for ${phone}: ${entry.code}`);
-      console.log('WhatsApp → Settings → Linked devices → Link a device → Link with phone number instead\n');
-    }
+    // No pairing code at boot: a boot-time code expires / gets
+    // invalidated by reconnects before the user can type it. The code
+    // is generated fresh only when the user asks (Telegram Pair ->
+    // number, web /pair, or .pair). If already linked, this connects.
+    await startSession(phone, {
+      folder: config.sessionFolder, isMain: true, requestCode: false,
+    });
   } else {
     console.log('📱 No main PHONE_NUMBER set. Anyone can still pair at /pair or with .pair <number>');
   }

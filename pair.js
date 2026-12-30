@@ -34,9 +34,17 @@ function sessionFolder(phone) {
   return path.join(SESSIONS_DIR, phone);
 }
 
-// Main bot number (index.js pairs it from PHONE_NUMBER). Pairing it again
-// via pair.js would start a SECOND socket requesting VIPMAMUN for the same
-// number -> WhatsApp "Couldn't link device". Never do that.
+// Main bot number (index.js starts it from PHONE_NUMBER). Pairing it again
+// via a SECOND socket requesting VIPMAMUN for the same number causes
+// WhatsApp "Couldn't link device". Never do that.
+//
+// Pairing codes are requested ON DEMAND only: when the user actually asks
+// (Telegram Pair -> number, web /pair, WhatsApp .pair). A code requested at
+// boot expires / is invalidated by reconnects long before the user types
+// it, and the entry then logs out. So boot/reconnect NEVER requests a
+// code; requestPairingCodeNow() below is the only place that does.
+const SOCKET_WAIT_MS = Number(process.env.PAIR_SOCKET_WAIT_MS || 3000);
+
 function mainPhone() {
   return normalizePhone(process.env.PHONE_NUMBER || config.phoneNumber);
 }
@@ -44,8 +52,78 @@ function isMainPhone(phone) {
   const main = mainPhone();
   return !!main && phone === main;
 }
+function mainFolder() {
+  return path.resolve(__dirname, config.sessionFolder || 'session');
+}
 
-async function startSession(phone, { folder, isMain = false } = {}) {
+// Clear an auth folder on logout, but only a folder inside this project
+// (per-user sessions/<number>/ or the main session folder) — never
+// anything outside, never the project dir itself.
+function clearAuthFolder(authFolder) {
+  const resolved = path.resolve(authFolder);
+  if (resolved === __dirname || !resolved.startsWith(__dirname + path.sep)) {
+    console.error(`Refusing to clear auth folder outside project: ${resolved}`);
+    return;
+  }
+  fs.rm(resolved, { recursive: true, force: true }, () => {});
+}
+
+// Request a FRESH pairing code on an existing socket, right now.
+// Concurrent calls share one in-flight request (double-tap safe).
+async function requestPairingCodeNow(entry) {
+  if (entry.status === 'connected') return entry.code || PAIR_CODE;
+  if (entry.codeRequest) return entry.codeRequest;
+  entry.codeRequest = (async () => {
+    // Give a just-started socket a moment to open before asking.
+    const age = Date.now() - entry.startedAt;
+    if (age < SOCKET_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, SOCKET_WAIT_MS - age));
+    }
+    entry.code = await entry.sock.requestPairingCode(entry.phone, PAIR_CODE);
+    entry.codeRequestedAt = Date.now();
+    entry.status = 'pairing';
+    console.log(`🔑 Pairing code for ${entry.phone}: ${entry.code} (on demand)`);
+    return entry.code;
+  })();
+  try {
+    return await entry.codeRequest;
+  } finally {
+    entry.codeRequest = null;
+  }
+}
+
+// Main number, on demand: reuse the boot socket if it is still alive,
+// otherwise start a fresh main socket. Exactly one socket, one fresh
+// code request per user ask. If the idle boot socket died silently and
+// the request fails, restart the main socket once and request there.
+async function requestMainPairingCode() {
+  const phone = mainPhone();
+  if (!phone) throw new Error('No main PHONE_NUMBER set.');
+  let entry = sessions.get(phone);
+  if (entry && entry.status === 'connected') {
+    return { phone, code: PAIR_CODE, status: 'connected', isMain: true };
+  }
+  if (!entry || entry.status === 'closed') {
+    entry = await startSession(phone, {
+      folder: mainFolder(), isMain: true, requestCode: true,
+    });
+    return { phone, code: entry.code || PAIR_CODE, status: 'main', isMain: true };
+  }
+  try {
+    const code = await requestPairingCodeNow(entry);
+    return { phone, code, status: 'main', isMain: true };
+  } catch (e) {
+    console.error(`Main pairing request failed (${e.message}), restarting main socket once...`);
+    try { entry.sock.end?.(new Error('restart for pairing')); } catch { /* already dead */ }
+    sessions.delete(phone);
+    entry = await startSession(phone, {
+      folder: mainFolder(), isMain: true, requestCode: true,
+    });
+    return { phone, code: entry.code || PAIR_CODE, status: 'main', isMain: true };
+  }
+}
+
+async function startSession(phone, { folder, isMain = false, requestCode = false } = {}) {
   const existing = sessions.get(phone);
   if (existing && existing.status !== 'closed') return existing;
   if (!isMain && isMainPhone(phone)) {
@@ -83,13 +161,17 @@ async function startSession(phone, { folder, isMain = false } = {}) {
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
   });
 
+  const registered = !!sock.authState.creds.registered;
   const entry = {
     sock,
     phone,
     folder: authFolder,
     isMain,
-    status: sock.authState.creds.registered ? 'connecting' : 'pairing',
+    // Unregistered + no code asked yet = 'waiting' (boot socket idling).
+    status: registered ? 'connecting' : 'waiting',
     code: null,
+    codeRequestedAt: 0,
+    codeRequest: null,
     startedAt: Date.now(),
   };
   sessions.set(phone, entry);
@@ -103,18 +185,24 @@ async function startSession(phone, { folder, isMain = false } = {}) {
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
+      const wasRegistered = !!sock.authState.creds.registered;
       entry.status = 'closed';
-      sessions.delete(phone);
+      if (sessions.get(phone) === entry) sessions.delete(phone);
       if (code === DisconnectReason.loggedOut) {
-        console.log(`🚪 ${phone} logged out. Clearing session so they can pair again.`);
-        // Only ever clear a validated per-user folder, never the main one.
-        if (!isMain && authFolder.startsWith(SESSIONS_DIR + path.sep)) {
-          fs.rm(authFolder, { recursive: true, force: true }, () => {});
-        }
+        // Clear the dead session and WAIT. No reconnect, no new code
+        // until the user asks to pair again (on demand).
+        console.log(`🚪 ${phone} logged out. Session cleared — waiting for next pair request.`);
+        clearAuthFolder(authFolder);
+      } else if (!wasRegistered) {
+        // Unregistered socket closed (idle boot socket, or code not
+        // entered in time). Do NOT reconnect-loop re-requesting codes —
+        // that invalidates the code the user is typing. Wait for the
+        // next on-demand pair request, which starts a fresh socket.
+        console.log(`⏸️ ${phone} pairing socket closed before linking — waiting for next pair request.`);
       } else {
         console.log(`🔄 ${phone} connection closed, reconnecting...`);
         setTimeout(() => {
-          startSession(phone, { folder: authFolder, isMain }).catch((e) =>
+          startSession(phone, { folder: authFolder, isMain, requestCode: false }).catch((e) =>
             console.error(`Reconnect failed for ${phone}:`, e.message));
         }, 2000);
       }
@@ -126,30 +214,33 @@ async function startSession(phone, { folder, isMain = false } = {}) {
   });
   sock.ev.on('group-participants.update', (u) => handleParticipants(sock, u));
 
-  if (!sock.authState.creds.registered) {
-    // Give the socket a moment to open before asking for a pairing code.
-    await new Promise((r) => setTimeout(r, 3000));
-    entry.code = await sock.requestPairingCode(phone, PAIR_CODE);
-    console.log(`🔑 Pairing code for ${phone}: ${entry.code}`);
+  // Code ONLY when explicitly asked for (user just tapped Pair and gave
+  // the number). Boot and reconnect pass requestCode:false.
+  if (requestCode && !registered) {
+    await requestPairingCodeNow(entry);
+  } else if (!registered) {
+    console.log(`⏸️ ${phone} not linked yet — pairing code will be generated when the user asks (Telegram Pair / web /pair / .pair).`);
   }
   return entry;
 }
 
-// Pair a new user by number. Returns { phone, code, status }.
-// Main number: status 'main' — index.js already requested the code,
-// do NOT start a second socket; user just enters VIPMAMUN in WhatsApp.
+// Pair a user by number — this IS the on-demand moment: the user just
+// gave their number, so generate the code now. Returns { phone, code,
+// status }. Main number: fresh code on the single main socket, status
+// 'main'. Other numbers: their own socket + fresh code.
 async function pairNumber(rawPhone) {
   const phone = normalizePhone(rawPhone);
   if (!phone) throw new Error('Enter a valid WhatsApp number with country code, e.g. 919876543210');
-  if (isMainPhone(phone)) {
-    const entry = sessions.get(phone);
-    if (entry && entry.status === 'connected') {
-      return { phone, code: PAIR_CODE, status: 'connected', isMain: true };
-    }
-    console.log(`🔑 Pair request for main number ${phone} — no second socket, code ${PAIR_CODE} already requested by main bot`);
-    return { phone, code: PAIR_CODE, status: 'main', isMain: true };
+  if (isMainPhone(phone)) return requestMainPairingCode();
+  const existing = sessions.get(phone);
+  if (existing && existing.status === 'connected') {
+    return { phone, code: PAIR_CODE, status: 'connected' };
   }
-  const entry = await startSession(phone);
+  if (existing && existing.status !== 'closed') {
+    const code = await requestPairingCodeNow(existing);
+    return { phone, code, status: existing.status };
+  }
+  const entry = await startSession(phone, { requestCode: true });
   return { phone, code: entry.code || PAIR_CODE, status: entry.status };
 }
 
@@ -157,8 +248,13 @@ function pairStatus(rawPhone) {
   const phone = normalizePhone(rawPhone);
   if (!phone) return { status: 'invalid' };
   const entry = sessions.get(phone);
-  if (entry) return { phone, status: entry.status, isMain: isMainPhone(phone) };
-  if (isMainPhone(phone)) return { phone, status: 'main', isMain: true };
+  if (entry) {
+    // 'waiting' = socket up but no code generated yet (user hasn't
+    // asked); report as not-paired so UIs say "tap Pair".
+    const status = entry.status === 'waiting' ? 'not-paired' : entry.status;
+    return { phone, status, isMain: isMainPhone(phone) };
+  }
+  if (isMainPhone(phone)) return { phone, status: 'not-paired', isMain: true };
   // Session folder on disk but not running (e.g. after restart, before restore)
   const creds = path.join(sessionFolder(phone), 'creds.json');
   return { phone, status: fs.existsSync(creds) ? 'saved' : 'not-paired' };
@@ -276,6 +372,8 @@ module.exports = {
   mainPhone,
   isMainPhone,
   startSession,
+  requestPairingCodeNow,
+  requestMainPairingCode,
   pairNumber,
   pairStatus,
   restoreSessions,
