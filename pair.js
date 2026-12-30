@@ -44,6 +44,15 @@ function sessionFolder(phone) {
 // it, and the entry then logs out. So boot/reconnect NEVER requests a
 // code; requestPairingCodeNow() below is the only place that does.
 const SOCKET_WAIT_MS = Number(process.env.PAIR_SOCKET_WAIT_MS || 3000);
+// After an on-demand pair request, keep ONE socket alive for this window.
+// The unregistered socket often closes ~25s after the code is requested
+// (before the user can type it); during the window we reconnect (single
+// socket) and re-request the same VIPMAMUN code automatically, until
+// linked or the window expires. No code at boot, ever.
+const PAIR_WINDOW_MS = Number(process.env.PAIR_WINDOW_MS || 5 * 60 * 1000);
+const PAIR_RECONNECT_MS = Number(process.env.PAIR_RECONNECT_MS || 2000);
+// phone -> { expiresAt, timer, reconnectTimer, folder, isMain }
+const pairWindows = new Map();
 
 function mainPhone() {
   return normalizePhone(process.env.PHONE_NUMBER || config.phoneNumber);
@@ -66,6 +75,84 @@ function clearAuthFolder(authFolder) {
     return;
   }
   fs.rm(resolved, { recursive: true, force: true }, () => {});
+}
+
+function clearPairWindow(phone) {
+  const win = pairWindows.get(phone);
+  if (!win) return;
+  clearTimeout(win.timer);
+  clearTimeout(win.reconnectTimer);
+  pairWindows.delete(phone);
+}
+
+// Open (or, on a fresh user ask, extend) the pairing window for a phone.
+// Internal reconnects pass expiresAt and must NOT extend it.
+function openPairWindow(phone, { folder, isMain = false, expiresAt } = {}) {
+  const existing = pairWindows.get(phone);
+  if (existing) {
+    if (folder) existing.folder = folder;
+    existing.isMain = existing.isMain || isMain;
+    if (!expiresAt) {
+      // Fresh user ask: restart the 5-minute window.
+      existing.expiresAt = Date.now() + PAIR_WINDOW_MS;
+      clearTimeout(existing.timer);
+      existing.timer = setTimeout(() => expirePairWindow(phone), PAIR_WINDOW_MS);
+      existing.timer.unref?.();
+    }
+    return existing;
+  }
+  const exp = expiresAt || Date.now() + PAIR_WINDOW_MS;
+  if (exp <= Date.now()) return null;
+  const win = { expiresAt: exp, folder, isMain, timer: null, reconnectTimer: null };
+  win.timer = setTimeout(() => expirePairWindow(phone), exp - Date.now());
+  win.timer.unref?.();
+  pairWindows.set(phone, win);
+  return win;
+}
+
+function expirePairWindow(phone) {
+  const win = pairWindows.get(phone);
+  if (!win) return;
+  pairWindows.delete(phone);
+  clearTimeout(win.reconnectTimer);
+  const entry = sessions.get(phone);
+  if (entry && entry.status !== 'connected' &&
+      !entry.sock.authState?.creds?.registered) {
+    console.log(`⌛ ${phone} pairing window expired — stopping. Ask to pair again for a new code.`);
+    entry.status = 'closed';
+    sessions.delete(phone);
+    try { entry.sock.end?.(new Error('pairing window expired')); } catch { /* already dead */ }
+  }
+}
+
+// Single reconnect during the window: guarded so duplicate close events
+// or double timers can never spawn a second socket.
+function schedulePairReconnect(phone, win) {
+  if (win.reconnectTimer) return;
+  const delay = Math.min(PAIR_RECONNECT_MS, Math.max(0, win.expiresAt - Date.now()));
+  win.reconnectTimer = setTimeout(() => {
+    win.reconnectTimer = null;
+    if (pairWindows.get(phone) !== win || Date.now() >= win.expiresAt) return;
+    const current = sessions.get(phone);
+    if (current && current.status !== 'closed') return; // one socket only
+    startSession(phone, {
+      folder: win.folder, isMain: win.isMain,
+      requestCode: true, pairWindowExpiresAt: win.expiresAt,
+    }).catch((e) => {
+      console.error(`Pairing reconnect failed for ${phone}: ${e.message}`);
+      // Drop the half-dead entry and retry while the window is open.
+      const entry = sessions.get(phone);
+      if (entry && entry.status !== 'connected') {
+        entry.status = 'closed';
+        sessions.delete(phone);
+        try { entry.sock.end?.(e); } catch { /* already dead */ }
+      }
+      if (pairWindows.get(phone) === win && Date.now() < win.expiresAt) {
+        schedulePairReconnect(phone, win);
+      }
+    });
+  }, delay);
+  win.reconnectTimer.unref?.();
 }
 
 // Request a FRESH pairing code on an existing socket, right now.
@@ -103,6 +190,7 @@ async function requestMainPairingCode() {
   if (entry && entry.status === 'connected') {
     return { phone, code: PAIR_CODE, status: 'connected', isMain: true };
   }
+  openPairWindow(phone, { folder: mainFolder(), isMain: true });
   if (!entry || entry.status === 'closed') {
     entry = await startSession(phone, {
       folder: mainFolder(), isMain: true, requestCode: true,
@@ -123,7 +211,7 @@ async function requestMainPairingCode() {
   }
 }
 
-async function startSession(phone, { folder, isMain = false, requestCode = false } = {}) {
+async function startSession(phone, { folder, isMain = false, requestCode = false, pairWindowExpiresAt } = {}) {
   const existing = sessions.get(phone);
   if (existing && existing.status !== 'closed') return existing;
   if (!isMain && isMainPhone(phone)) {
@@ -181,6 +269,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
     const { connection, lastDisconnect } = u;
     if (connection === 'open') {
       entry.status = 'connected';
+      clearPairWindow(phone); // linked — window done
       console.log(`✅ ${config.botName} connected for ${phone}! Mode: ${config.mode}, prefix: ${config.prefix}`);
     }
     if (connection === 'close') {
@@ -188,18 +277,28 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
       const wasRegistered = !!sock.authState.creds.registered;
       entry.status = 'closed';
       if (sessions.get(phone) === entry) sessions.delete(phone);
-      if (code === DisconnectReason.loggedOut) {
+      const win = pairWindows.get(phone);
+      if (!wasRegistered && win && Date.now() < win.expiresAt) {
+        // Closed before linking, but the user asked to pair within the
+        // last 5 minutes and may still be typing the code. Reconnect
+        // (single socket) and re-request the same VIPMAMUN code.
+        if (code === DisconnectReason.loggedOut) clearAuthFolder(authFolder);
+        const secs = Math.round((win.expiresAt - Date.now()) / 1000);
+        console.log(`🔄 ${phone} pairing socket closed before linking — reconnecting and re-requesting code (${secs}s left in pairing window).`);
+        schedulePairReconnect(phone, win);
+      } else if (code === DisconnectReason.loggedOut) {
         // Clear the dead session and WAIT. No reconnect, no new code
         // until the user asks to pair again (on demand).
+        clearPairWindow(phone);
         console.log(`🚪 ${phone} logged out. Session cleared — waiting for next pair request.`);
         clearAuthFolder(authFolder);
       } else if (!wasRegistered) {
-        // Unregistered socket closed (idle boot socket, or code not
-        // entered in time). Do NOT reconnect-loop re-requesting codes —
-        // that invalidates the code the user is typing. Wait for the
-        // next on-demand pair request, which starts a fresh socket.
+        // Unregistered socket closed with no active pairing window
+        // (idle boot socket, or window expired). Wait for the next
+        // on-demand pair request, which starts a fresh socket + window.
         console.log(`⏸️ ${phone} pairing socket closed before linking — waiting for next pair request.`);
       } else {
+        clearPairWindow(phone); // registered: pairing is done
         console.log(`🔄 ${phone} connection closed, reconnecting...`);
         setTimeout(() => {
           startSession(phone, { folder: authFolder, isMain, requestCode: false }).catch((e) =>
@@ -217,6 +316,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   // Code ONLY when explicitly asked for (user just tapped Pair and gave
   // the number). Boot and reconnect pass requestCode:false.
   if (requestCode && !registered) {
+    openPairWindow(phone, { folder: authFolder, isMain, expiresAt: pairWindowExpiresAt });
     await requestPairingCodeNow(entry);
   } else if (!registered) {
     console.log(`⏸️ ${phone} not linked yet — pairing code will be generated when the user asks (Telegram Pair / web /pair / .pair).`);
@@ -237,9 +337,11 @@ async function pairNumber(rawPhone) {
     return { phone, code: PAIR_CODE, status: 'connected' };
   }
   if (existing && existing.status !== 'closed') {
+    openPairWindow(phone, { folder: existing.folder, isMain: existing.isMain });
     const code = await requestPairingCodeNow(existing);
     return { phone, code, status: existing.status };
   }
+  openPairWindow(phone, {});
   const entry = await startSession(phone, { requestCode: true });
   return { phone, code: entry.code || PAIR_CODE, status: entry.status };
 }
@@ -379,4 +481,6 @@ module.exports = {
   restoreSessions,
   handlePairRequest,
   sessions,
+  pairWindows,
+  PAIR_WINDOW_MS,
 };
