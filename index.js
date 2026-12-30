@@ -50,7 +50,7 @@ async function start() {
     } else {
       setTimeout(async () => {
         try {
-          const code = await sock.requestPairingCode(phone);
+          const code = await sock.requestPairingCode(phone, 'VIPMAMUN');
           console.log(`\n🔑 Pairing code for ${phone}: ${code}`);
           console.log('WhatsApp → Settings → Linked devices → Link a device → Link with phone number instead\n');
         } catch (e) {
