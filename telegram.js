@@ -16,6 +16,14 @@
 const config = require('./config');
 
 const TOKEN = process.env.TELEGRAM_TOKEN || '';
+// Force-join gate: users must join the Telegram channel before /pair.
+// TG_CHANNEL = @channelusername or -100xxxxxxxxxx (bot must be admin there)
+// TG_CHANNEL_URL = https://t.me/yourchannel   IG_URL = https://instagram.com/you
+const TG_CHANNEL = process.env.TG_CHANNEL || '@vipmamunbug';
+const TG_CHANNEL_URL = process.env.TG_CHANNEL_URL ||
+  (TG_CHANNEL.startsWith('@') ? `https://t.me/${TG_CHANNEL.slice(1)}` : '');
+const IG_URL = process.env.IG_URL || 'https://instagram.com/its_mamun_king_';
+const pendingPair = new Map(); // userId -> { chatId, arg } waiting for join
 const API = TOKEN ? `https://api.telegram.org/bot${TOKEN}` : '';
 
 let started = false;
@@ -36,7 +44,7 @@ async function tg(method, params = {}, timeoutMs = 15000) {
 }
 
 // Telegram caps a message at 4096 chars — split long texts (e.g. /menu).
-async function send(chatId, text) {
+async function send(chatId, text, extra = {}) {
   const chunks = [];
   let rest = String(text);
   while (rest.length > 4000) {
@@ -47,7 +55,7 @@ async function send(chatId, text) {
   }
   chunks.push(rest);
   for (const chunk of chunks) {
-    await tg('sendMessage', { chat_id: chatId, text: chunk });
+    await tg('sendMessage', { chat_id: chatId, text: chunk, ...extra });
   }
 }
 
@@ -75,6 +83,36 @@ function startText() {
     '/menu — see all bot commands',
     '/owner — owner contact',
   ].join('\n');
+}
+
+async function isChannelMember(userId) {
+  if (!TG_CHANNEL) return true; // gate off until owner sets TG_CHANNEL
+  try {
+    const m = await tg('getChatMember', { chat_id: TG_CHANNEL, user_id: userId });
+    return ['creator', 'administrator', 'member'].includes(m.status) ||
+      (m.status === 'restricted' && m.is_member);
+  } catch (e) {
+    // Bot not admin in channel / wrong TG_CHANNEL: don't lock everyone out.
+    console.error('Force-join check failed (bot must be admin in TG_CHANNEL):', e.message);
+    return true;
+  }
+}
+
+function joinKeyboard() {
+  const rows = [];
+  if (TG_CHANNEL_URL) rows.push([{ text: '📢 Join Telegram Channel', url: TG_CHANNEL_URL }]);
+  if (IG_URL) rows.push([{ text: '📸 Follow on Instagram', url: IG_URL }]);
+  rows.push([{ text: '✅ I Joined — Check', callback_data: 'check_join' }]);
+  return { inline_keyboard: rows };
+}
+
+async function sendJoinGate(chatId) {
+  return send(chatId,
+    '🔒 First join our channels, then tap ✅ I Joined:\n\n' +
+    '1️⃣ Join the Telegram channel\n' +
+    '2️⃣ Follow on Instagram\n\n' +
+    'After joining, tap the check button below 👇',
+    { reply_markup: joinKeyboard() });
 }
 
 async function handlePair(chatId, arg) {
@@ -113,6 +151,22 @@ async function handlePair(chatId, arg) {
 }
 
 async function handleUpdate(update) {
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const chatId = cq.message?.chat?.id;
+    await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
+    if (cq.data === 'check_join' && chatId) {
+      if (await isChannelMember(cq.from.id)) {
+        const pending = pendingPair.get(cq.from.id);
+        pendingPair.delete(cq.from.id);
+        await send(chatId, '✅ Thanks for joining!');
+        if (pending) return handlePair(chatId, pending.arg);
+        return send(chatId, 'Now send: /pair 91XXXXXXXXXX');
+      }
+      return sendJoinGate(chatId);
+    }
+    return;
+  }
   const msg = update.message;
   if (!msg || !msg.chat || typeof msg.text !== 'string') return;
   const chatId = msg.chat.id;
@@ -126,7 +180,14 @@ async function handleUpdate(update) {
   const arg = (match[2] || '').trim();
 
   if (cmd === 'start' || cmd === 'help') return send(chatId, startText());
-  if (cmd === 'pair') return handlePair(chatId, arg);
+  if (cmd === 'pair') {
+    const userId = msg.from?.id;
+    if (userId && !(await isChannelMember(userId))) {
+      pendingPair.set(userId, { chatId, arg });
+      return sendJoinGate(chatId);
+    }
+    return handlePair(chatId, arg);
+  }
   if (cmd === 'owner') return send(chatId, ownerText());
   if (cmd === 'menu') {
     const { commands } = require('./lib/commands');
@@ -145,7 +206,7 @@ async function pollLoop() {
       const updates = await tg('getUpdates', {
         offset,
         timeout: 30,
-        allowed_updates: ['message'],
+        allowed_updates: ['message', 'callback_query'],
       }, 40000);
       delay = 1000;
       for (const update of updates) {
@@ -192,4 +253,4 @@ async function startTelegram() {
   return true;
 }
 
-module.exports = { startTelegram };
+module.exports = { startTelegram, _handleUpdate: handleUpdate };
