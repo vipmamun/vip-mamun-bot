@@ -23,6 +23,11 @@ const sock = {
   user: { id: OWNER },
   async sendMessage(jid, content) {
     if (content.delete) { console.log(`   🗑️  [bot deleted a message]`); return {}; }
+    if (content.poll) { console.log(`🤖 BOT: [poll] ${content.poll.name} -> ${content.poll.values.join(' / ')}`); return {}; }
+    if (content.audio) { console.log(`🤖 BOT: [audio mp3 sent]`); return {}; }
+    if (content.video) { console.log(`🤖 BOT: [video sent] ${content.caption||''}`); return {}; }
+    if (content.image) { console.log(`🤖 BOT: [image sent] ${content.caption||''}`); return {}; }
+    if (content.sticker) { console.log(`🤖 BOT: [sticker sent]`); return {}; }
     console.log(`🤖 BOT: ${content.text}`);
     return {};
   },
@@ -67,6 +72,10 @@ async function say(sender, text, name) {
   await say(RAHUL, '.calc 50*20+100', 'Rahul');
   await say(RAHUL, '.dice', 'Rahul');
   await say(RAHUL, '.hug @918888888888', 'Rahul');
+  await say(RAHUL, '.rps rock', 'Rahul');
+  await say(RAHUL, '.guess 50', 'Rahul');
+  await say(OWNER, '.poll Best game? | Snake | Ludo', 'VIP MAMUN');
+  await say(OWNER, '.groupstats', 'VIP MAMUN');
 
   console.log('\n--- New member joins ---');
   await handleParticipants(sock, { id: GROUP, participants: ['916666666666@s.whatsapp.net'], action: 'add' });
