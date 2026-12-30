@@ -150,10 +150,12 @@ async function isChannelMember(userId) {
   if (!TG_CHANNEL) return true;
   try {
     const m = await tg('getChatMember', { chat_id: TG_CHANNEL, user_id: userId }, 5000);
-    return ['creator', 'administrator', 'member'].includes(m.status) ||
+    const member = ['creator', 'administrator', 'member'].includes(m.status) ||
       (m.status === 'restricted' && m.is_member);
+    console.log(`🔒 Force-join gate: user ${userId} status=${m.status} -> ${member ? 'allowed' : 'BLOCKED'}`);
+    return member;
   } catch (e) {
-    console.error('Force-join check failed (bot must be admin in TG_CHANNEL):', e.message);
+    console.error(`🔒 Force-join gate: user ${userId} check failed, fail-open (bot must be admin in ${TG_CHANNEL}):`, e.message);
     return true; // fail open, never lock everyone out
   }
 }
@@ -234,18 +236,58 @@ function statusKeyboard(phone) {
   };
 }
 
+// Light animation only (no video): typing action + ⏳. .. ... progress edits.
+function typing(chatId) {
+  tg('sendChatAction', { chat_id: chatId, action: 'typing' }, 5000).catch(() => {});
+}
+
 async function handlePair(chatId, arg) {
   const target = String(arg || '').replace(/\D/g, '');
   if (!target) return askNumber(chatId, null);
-  await send(chatId, [
+  typing(chatId);
+  const progress = await send(chatId, [
     header('⏳ Generating Your Code'),
     '',
     `📱 Number: <code>+${esc(target)}</code>`,
-    '⚙️ Starting your personal bot…',
-  ].join('\n'));
+    '⚙️ Starting your personal bot ⏳.',
+  ].join('\n')).catch(() => null);
+  let dots = 1;
+  const anim = progress?.message_id ? setInterval(() => {
+    dots = dots % 3 + 1;
+    typing(chatId);
+    tg('editMessageText', {
+      chat_id: chatId,
+      message_id: progress.message_id,
+      parse_mode: 'HTML',
+      text: [
+        header('⏳ Generating Your Code'),
+        '',
+        `📱 Number: <code>+${esc(target)}</code>`,
+        `⚙️ Starting your personal bot ⏳${'.'.repeat(dots)}`,
+      ].join('\n'),
+    }, 5000).catch(() => {});
+  }, 800) : null;
   try {
     const { pairNumber } = require('./pair'); // lazy: avoids require cycle
     const { phone, code, status } = await pairNumber(target);
+    if (anim) clearInterval(anim);
+    if (status === 'main') {
+      return send(chatId, [
+        header('🔑 Main Bot — Enter Code'),
+        '',
+        `📱 Number: <code>+${esc(phone)}</code>`,
+        '👑 This is the <b>main bot number</b> — code is ready!',
+        '',
+        LINE,
+        '📱 On your phone:',
+        '1️⃣ Open <b>WhatsApp</b> → ⚙️ <b>Settings</b>',
+        '2️⃣ Tap <b>Linked devices</b> → <b>Link a device</b>',
+        '3️⃣ Tap <b>Link with phone number instead</b>',
+        `4️⃣ Just enter: <code>${esc(code)}</code>`,
+        LINE,
+        '🎉 Then send <code>.menu</code> in any WhatsApp chat!',
+      ].join('\n'), { reply_markup: statusKeyboard(phone) });
+    }
     if (status === 'connected') {
       return send(chatId, [
         header('✅ Already Connected'),
@@ -273,6 +315,7 @@ async function handlePair(chatId, arg) {
       'If it fails, tap Pair Again.</i>',
     ].join('\n'), { reply_markup: statusKeyboard(phone) });
   } catch (e) {
+    if (anim) clearInterval(anim);
     return send(chatId, [
       header('❌ Pairing Failed'),
       '',
@@ -293,6 +336,7 @@ async function handleStatus(chatId, phone) {
   const lines = {
     connected: ['✅ <b>CONNECTED &amp; LIVE!</b> 🎉', 'Send <code>.menu</code> in WhatsApp, King 👑'],
     pairing: ['⏳ <b>Waiting for code entry…</b>', 'Enter <code>VIPMAMUN</code> in WhatsApp Linked devices, then check again.'],
+    main: ['👑 <b>Main bot — code ready!</b>', 'Just enter <code>VIPMAMUN</code> in WhatsApp → Linked devices → Link with phone number instead.'],
     saved: ['💾 <b>Session saved</b> — bot is restarting it.', 'Give it a few seconds, then check again.'],
     closed: ['🔴 <b>Disconnected.</b>', 'Tap Pair Again to reconnect.'],
     'not-paired': ['⚪ <b>Not paired yet.</b>', 'Tap Pair Again and enter the code.'],

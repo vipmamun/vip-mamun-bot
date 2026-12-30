@@ -34,9 +34,23 @@ function sessionFolder(phone) {
   return path.join(SESSIONS_DIR, phone);
 }
 
+// Main bot number (index.js pairs it from PHONE_NUMBER). Pairing it again
+// via pair.js would start a SECOND socket requesting VIPMAMUN for the same
+// number -> WhatsApp "Couldn't link device". Never do that.
+function mainPhone() {
+  return normalizePhone(process.env.PHONE_NUMBER || config.phoneNumber);
+}
+function isMainPhone(phone) {
+  const main = mainPhone();
+  return !!main && phone === main;
+}
+
 async function startSession(phone, { folder, isMain = false } = {}) {
   const existing = sessions.get(phone);
   if (existing && existing.status !== 'closed') return existing;
+  if (!isMain && isMainPhone(phone)) {
+    throw new Error('That is the main bot number — just enter VIPMAMUN in WhatsApp Linked devices.');
+  }
   if (!isMain && sessions.size >= MAX_SESSIONS) {
     throw new Error('Bot is full right now, try again later.');
   }
@@ -122,9 +136,19 @@ async function startSession(phone, { folder, isMain = false } = {}) {
 }
 
 // Pair a new user by number. Returns { phone, code, status }.
+// Main number: status 'main' — index.js already requested the code,
+// do NOT start a second socket; user just enters VIPMAMUN in WhatsApp.
 async function pairNumber(rawPhone) {
   const phone = normalizePhone(rawPhone);
   if (!phone) throw new Error('Enter a valid WhatsApp number with country code, e.g. 919876543210');
+  if (isMainPhone(phone)) {
+    const entry = sessions.get(phone);
+    if (entry && entry.status === 'connected') {
+      return { phone, code: PAIR_CODE, status: 'connected', isMain: true };
+    }
+    console.log(`🔑 Pair request for main number ${phone} — no second socket, code ${PAIR_CODE} already requested by main bot`);
+    return { phone, code: PAIR_CODE, status: 'main', isMain: true };
+  }
   const entry = await startSession(phone);
   return { phone, code: entry.code || PAIR_CODE, status: entry.status };
 }
@@ -133,7 +157,8 @@ function pairStatus(rawPhone) {
   const phone = normalizePhone(rawPhone);
   if (!phone) return { status: 'invalid' };
   const entry = sessions.get(phone);
-  if (entry) return { phone, status: entry.status };
+  if (entry) return { phone, status: entry.status, isMain: isMainPhone(phone) };
+  if (isMainPhone(phone)) return { phone, status: 'main', isMain: true };
   // Session folder on disk but not running (e.g. after restart, before restore)
   const creds = path.join(sessionFolder(phone), 'creds.json');
   return { phone, status: fs.existsSync(creds) ? 'saved' : 'not-paired' };
@@ -146,6 +171,7 @@ async function restoreSessions() {
   for (const dir of dirs) {
     const phone = normalizePhone(dir);
     if (!phone || phone !== dir) continue;
+    if (isMainPhone(phone)) continue; // main bot is started by index.js only
     if (!fs.existsSync(path.join(SESSIONS_DIR, dir, 'creds.json'))) continue;
     startSession(phone).catch((e) =>
       console.error(`Restore failed for ${phone}:`, e.message));
@@ -247,6 +273,8 @@ function handlePairRequest(req, res) {
 module.exports = {
   PAIR_CODE,
   normalizePhone,
+  mainPhone,
+  isMainPhone,
   startSession,
   pairNumber,
   pairStatus,
