@@ -1,6 +1,6 @@
 // 👑 VIP MAMUN Bot — Telegram pairing bot (GOD LEVEL premium, no deps)
 //
-//   /start              -> 🎬 menu video + premium welcome + buttons
+//   /start              -> 👑 premium welcome text + buttons (instant, no video)
 //   🔗 Pair WhatsApp    -> wizard: send number -> code VIPMAMUN -> steps
 //   /pair 91XXXXXXXXXX  -> same wizard directly
 //   📋 Menu / /menu     -> WhatsApp bot command menu
@@ -12,8 +12,6 @@
 // Setup: BotFather token in env TELEGRAM_TOKEN. Bot must be admin in
 // TG_CHANNEL for the gate check to enforce (fails open otherwise).
 
-const fs = require('fs');
-const path = require('path');
 const config = require('./config');
 
 const TOKEN = process.env.TELEGRAM_TOKEN || '';
@@ -21,13 +19,11 @@ const TG_CHANNEL = process.env.TG_CHANNEL || '@vipmamunbug';
 const TG_CHANNEL_URL = process.env.TG_CHANNEL_URL ||
   (TG_CHANNEL.startsWith('@') ? `https://t.me/${TG_CHANNEL.slice(1)}` : '');
 const IG_URL = process.env.IG_URL || 'https://instagram.com/its_mamun_king_';
-const MENU_VIDEO = path.join(__dirname, 'menu.mp4');
 const API = TOKEN ? `https://api.telegram.org/bot${TOKEN}` : '';
 
 const pendingPair = new Map(); // userId -> { chatId, arg } waiting for join
 const pendingStart = new Map(); // userId -> { chatId, cmd, name } waiting for join
 const awaitingNumber = new Map(); // userId -> chatId, wizard step: send number
-let videoFileId = process.env.TG_MENU_VIDEO_ID || ''; // cached after first upload
 let started = false;
 let offset = 0;
 
@@ -144,46 +140,16 @@ function ownerKeyboard() {
   return { inline_keyboard: rows };
 }
 
-// 🎬 menu.mp4 with premium caption; caches file_id, falls back to text.
+// 👑 Premium welcome — text + buttons only, instant reply (no video).
 async function sendStart(chatId, name) {
-  const caption = startText(name);
-  const markup = startKeyboard();
-  try {
-    if (videoFileId) {
-      return await tg('sendVideo', {
-        chat_id: chatId, video: videoFileId, caption,
-        parse_mode: 'HTML', supports_streaming: true, reply_markup: markup,
-      });
-    }
-    if (fs.existsSync(MENU_VIDEO)) {
-      const form = new FormData();
-      form.append('chat_id', String(chatId));
-      form.append('caption', caption);
-      form.append('parse_mode', 'HTML');
-      form.append('supports_streaming', 'true');
-      form.append('reply_markup', JSON.stringify(markup));
-      form.append('video',
-        new Blob([fs.readFileSync(MENU_VIDEO)], { type: 'video/mp4' }), 'menu.mp4');
-      const res = await fetch(`${API}/sendVideo`, {
-        method: 'POST', body: form, signal: AbortSignal.timeout(60000),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!data.ok) throw new Error(data.description || `HTTP ${res.status}`);
-      videoFileId = data.result?.video?.file_id || '';
-      return data.result;
-    }
-    throw new Error('menu.mp4 not found');
-  } catch (e) {
-    console.error('Telegram menu video failed, text fallback:', e.message);
-    return send(chatId, caption, { reply_markup: markup });
-  }
+  return send(chatId, startText(name), { reply_markup: startKeyboard() });
 }
 
 // ── 🔒 Force-join gate ───────────────────────────────────────────────
 async function isChannelMember(userId) {
   if (!TG_CHANNEL) return true;
   try {
-    const m = await tg('getChatMember', { chat_id: TG_CHANNEL, user_id: userId });
+    const m = await tg('getChatMember', { chat_id: TG_CHANNEL, user_id: userId }, 5000);
     return ['creator', 'administrator', 'member'].includes(m.status) ||
       (m.status === 'restricted' && m.is_member);
   } catch (e) {
@@ -395,7 +361,12 @@ async function handleCallback(cq) {
 }
 
 async function handleUpdate(update) {
-  if (update.callback_query) return handleCallback(update.callback_query);
+  try {
+    const label = update.callback_query
+      ? `callback:${update.callback_query.data || ''}`
+      : (update.message?.text || '').slice(0, 40);
+    console.log('📨 Telegram update:', label);
+    if (update.callback_query) return await handleCallback(update.callback_query);
   const msg = update.message;
   if (!msg || !msg.chat || typeof msg.text !== 'string') return;
   const chatId = msg.chat.id;
@@ -440,6 +411,9 @@ async function handleUpdate(update) {
     '',
     'Tap a button below, King 👇',
   ].join('\n'), { reply_markup: startKeyboard() });
+  } catch (e) {
+    console.error('Telegram handleUpdate error:', e.message);
+  }
 }
 
 async function pollLoop() {
