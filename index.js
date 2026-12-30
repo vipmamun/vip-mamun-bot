@@ -40,7 +40,8 @@ async function start() {
   });
 
   // Pairing-code login (no QR scan needed)
-  const phone = (process.argv[2] || config.phoneNumber || '').replace(/\D/g, '');
+  let phone = (process.argv[2] || config.phoneNumber || '').replace(/\D/g, '');
+  if (phone.length % 2 === 0 && phone.slice(0, phone.length/2) === phone.slice(phone.length/2)) phone = phone.slice(0, phone.length/2);
   if (!sock.authState.creds.registered) {
     if (!phone) {
       console.log('📱 No session found. Start with your number for a pairing code:');
