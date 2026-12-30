@@ -1,35 +1,38 @@
-// VIP MAMUN Bot — Telegram pairing bot (no extra dependencies)
+// 👑 VIP MAMUN Bot — Telegram pairing bot (GOD LEVEL premium, no deps)
 //
-// Lets anyone connect their own WhatsApp bot from Telegram:
-//   /start              -> welcome + how to pair
-//   /pair 91XXXXXXXXXX  -> pairing code VIPMAMUN + linking steps
-//   /menu               -> WhatsApp bot command menu
-//   /owner              -> owner contact numbers
+//   /start              -> 🎬 menu video + premium welcome + buttons
+//   🔗 Pair WhatsApp    -> wizard: send number -> code VIPMAMUN -> steps
+//   /pair 91XXXXXXXXXX  -> same wizard directly
+//   📋 Menu / /menu     -> WhatsApp bot command menu
+//   👑 Owner / /owner   -> owner contact + WhatsApp buttons
 //
-// Setup (owner only, one time):
-//   1. On Telegram, open @BotFather -> /newbot -> copy the token
-//   2. Set env TELEGRAM_TOKEN=<token> on the host (Railway/Render/Termux)
-//   3. Restart. Without the token this file does nothing.
+// Force-join gate on /start, /help, /menu, /pair and the Pair button:
+// join @vipmamunbug + follow Instagram first, then ✅ I Joined.
 //
-// Uses the Telegram Bot API with fetch long-polling (Node 18+).
+// Setup: BotFather token in env TELEGRAM_TOKEN. Bot must be admin in
+// TG_CHANNEL for the gate check to enforce (fails open otherwise).
 
+const fs = require('fs');
+const path = require('path');
 const config = require('./config');
 
 const TOKEN = process.env.TELEGRAM_TOKEN || '';
-// Force-join gate: users must join the Telegram channel before
-// /start, /help, /menu and /pair.
-// TG_CHANNEL = @channelusername or -100xxxxxxxxxx (bot must be admin there)
-// TG_CHANNEL_URL = https://t.me/yourchannel   IG_URL = https://instagram.com/you
 const TG_CHANNEL = process.env.TG_CHANNEL || '@vipmamunbug';
 const TG_CHANNEL_URL = process.env.TG_CHANNEL_URL ||
   (TG_CHANNEL.startsWith('@') ? `https://t.me/${TG_CHANNEL.slice(1)}` : '');
 const IG_URL = process.env.IG_URL || 'https://instagram.com/its_mamun_king_';
-const pendingPair = new Map(); // userId -> { chatId, arg } waiting for join
-const pendingStart = new Map(); // userId -> { chatId, cmd, name } waiting for join
+const MENU_VIDEO = path.join(__dirname, 'menu.mp4');
 const API = TOKEN ? `https://api.telegram.org/bot${TOKEN}` : '';
 
+const pendingPair = new Map(); // userId -> { chatId, arg } waiting for join
+const pendingStart = new Map(); // userId -> { chatId, cmd, name } waiting for join
+const awaitingNumber = new Map(); // userId -> chatId, wizard step: send number
+let videoFileId = process.env.TG_MENU_VIDEO_ID || ''; // cached after first upload
 let started = false;
 let offset = 0;
+
+const esc = (s) => String(s ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 async function tg(method, params = {}, timeoutMs = 15000) {
   const res = await fetch(`${API}/${method}`, {
@@ -45,7 +48,7 @@ async function tg(method, params = {}, timeoutMs = 15000) {
   return data.result;
 }
 
-// Telegram caps a message at 4096 chars — split long texts (e.g. /menu).
+// HTML message, split at Telegram's 4096-char cap (keyboard on last chunk).
 async function send(chatId, text, extra = {}) {
   const chunks = [];
   let rest = String(text);
@@ -56,47 +59,136 @@ async function send(chatId, text, extra = {}) {
     rest = rest.slice(cut).replace(/^\n/, '');
   }
   chunks.push(rest);
-  for (const chunk of chunks) {
-    await tg('sendMessage', { chat_id: chatId, text: chunk, ...extra });
+  let last;
+  for (let i = 0; i < chunks.length; i++) {
+    last = await tg('sendMessage', {
+      chat_id: chatId,
+      text: chunks[i],
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      ...(i === chunks.length - 1 ? extra : {}),
+    });
   }
+  return last;
 }
 
-function ownerText() {
-  const numbers = (config.ownerNumbers || []).map((n) => `+${n}`).join('\n');
-  return `👑 Owner / Developer: ${config.ownerName}\n📱 Contact:\n${numbers}`;
-}
-
-function startText() {
+// ── 💎 Premium branding ──────────────────────────────────────────────
+const LINE = '━'.repeat(24);
+function header(subtitle) {
   return [
-    `👑 Welcome to ${config.botName}!`,
+    '╔══════════════════════════╗',
+    '   👑 <b>VIP MAMUN BOT</b> 👑',
+    '   💎 <i>GOD LEVEL EDITION</i> 💎',
+    '╚══════════════════════════╝',
+    subtitle ? `✨ <b>${subtitle}</b> ✨` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function startKeyboard() {
+  const rows = [
+    [
+      { text: '🔗 Pair WhatsApp', callback_data: 'pair' },
+      { text: '📋 Menu', callback_data: 'menu' },
+    ],
+    [
+      { text: '👑 Owner', callback_data: 'owner' },
+      ...(TG_CHANNEL_URL ? [{ text: '📢 Channel', url: TG_CHANNEL_URL }] : []),
+    ],
+  ];
+  if (IG_URL) rows.push([{ text: '📸 Instagram', url: IG_URL }]);
+  return { inline_keyboard: rows };
+}
+
+function homeRow() {
+  return [{ text: '🏠 Home', callback_data: 'home' }];
+}
+
+function startText(name) {
+  return [
+    header('Welcome, ' + esc(name || 'King') + ' 👑'),
     '',
-    'Connect your own WhatsApp bot from here — easy:',
+    '🚀 Connect your <b>own WhatsApp bot</b> in 1 minute —',
+    '138+ commands: group guard 🛡️, anti-link 🚫,',
+    'song MP3 🎵, games 🎮, view-once 👀 &amp; more!',
     '',
-    '1️⃣ Send: /pair 91XXXXXXXXXX',
-    '   (your WhatsApp number with country code)',
-    '2️⃣ You will get the pairing code: VIPMAMUN',
-    '3️⃣ Open WhatsApp → Settings → Linked devices',
-    '4️⃣ Tap Link a device → Link with phone number instead',
-    '5️⃣ Enter the code VIPMAMUN',
-    '6️⃣ Send .menu in any WhatsApp chat 🎉',
-    '',
-    'Commands:',
-    '/pair <number> — pair your WhatsApp bot',
-    '/menu — see all bot commands',
-    '/owner — owner contact',
+    LINE,
+    '🔗 Tap <b>Pair WhatsApp</b> below and send your number',
+    '📋 Tap <b>Menu</b> to see every command',
+    '👑 Tap <b>Owner</b> for the developer',
+    LINE,
+    '⚡ <i>Powered by VIP MAMUN — Darkest World</i> 🌑',
   ].join('\n');
 }
 
+function ownerText() {
+  const numbers = (config.ownerNumbers || [])
+    .map((n) => `📱 <code>+${esc(n)}</code>`).join('\n');
+  return [
+    header('Owner / Developer'),
+    '',
+    `👑 <b>${esc(config.ownerName)}</b>`,
+    '🌑 Founder — <b>Darkest World</b>',
+    '',
+    numbers,
+    '',
+    '💬 Tap a button below to chat on WhatsApp 👇',
+  ].join('\n');
+}
+
+function ownerKeyboard() {
+  const rows = (config.ownerNumbers || []).map((n) => [
+    { text: `💬 WhatsApp +${n}`, url: `https://wa.me/${n}` },
+  ]);
+  if (IG_URL) rows.push([{ text: '📸 Instagram', url: IG_URL }]);
+  rows.push(homeRow());
+  return { inline_keyboard: rows };
+}
+
+// 🎬 menu.mp4 with premium caption; caches file_id, falls back to text.
+async function sendStart(chatId, name) {
+  const caption = startText(name);
+  const markup = startKeyboard();
+  try {
+    if (videoFileId) {
+      return await tg('sendVideo', {
+        chat_id: chatId, video: videoFileId, caption,
+        parse_mode: 'HTML', supports_streaming: true, reply_markup: markup,
+      });
+    }
+    if (fs.existsSync(MENU_VIDEO)) {
+      const form = new FormData();
+      form.append('chat_id', String(chatId));
+      form.append('caption', caption);
+      form.append('parse_mode', 'HTML');
+      form.append('supports_streaming', 'true');
+      form.append('reply_markup', JSON.stringify(markup));
+      form.append('video',
+        new Blob([fs.readFileSync(MENU_VIDEO)], { type: 'video/mp4' }), 'menu.mp4');
+      const res = await fetch(`${API}/sendVideo`, {
+        method: 'POST', body: form, signal: AbortSignal.timeout(60000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!data.ok) throw new Error(data.description || `HTTP ${res.status}`);
+      videoFileId = data.result?.video?.file_id || '';
+      return data.result;
+    }
+    throw new Error('menu.mp4 not found');
+  } catch (e) {
+    console.error('Telegram menu video failed, text fallback:', e.message);
+    return send(chatId, caption, { reply_markup: markup });
+  }
+}
+
+// ── 🔒 Force-join gate ───────────────────────────────────────────────
 async function isChannelMember(userId) {
-  if (!TG_CHANNEL) return true; // gate off until owner sets TG_CHANNEL
+  if (!TG_CHANNEL) return true;
   try {
     const m = await tg('getChatMember', { chat_id: TG_CHANNEL, user_id: userId });
     return ['creator', 'administrator', 'member'].includes(m.status) ||
       (m.status === 'restricted' && m.is_member);
   } catch (e) {
-    // Bot not admin in channel / wrong TG_CHANNEL: don't lock everyone out.
     console.error('Force-join check failed (bot must be admin in TG_CHANNEL):', e.message);
-    return true;
+    return true; // fail open, never lock everyone out
   }
 }
 
@@ -104,26 +196,26 @@ function joinKeyboard() {
   const rows = [];
   if (TG_CHANNEL_URL) rows.push([{ text: '📢 Join Telegram Channel', url: TG_CHANNEL_URL }]);
   if (IG_URL) rows.push([{ text: '📸 Follow on Instagram', url: IG_URL }]);
-  rows.push([{ text: '✅ I Joined — Check', callback_data: 'check_join' }]);
+  rows.push([{ text: '✅ I Joined — Unlock 🔓', callback_data: 'check_join' }]);
   return { inline_keyboard: rows };
 }
 
 async function sendJoinGate(chatId) {
-  return send(chatId,
-    '🔒 First join our channels, then tap ✅ I Joined:\n\n' +
-    '1️⃣ Join the Telegram channel\n' +
-    '2️⃣ Follow on Instagram\n\n' +
-    'After joining, tap the check button below 👇',
-    { reply_markup: joinKeyboard() });
+  return send(chatId, [
+    header('🔒 VIP Access Locked'),
+    '',
+    '👑 King, first unlock your <b>VIP access</b>:',
+    '',
+    '1️⃣ 📢 Join our <b>Telegram channel</b>',
+    '2️⃣ 📸 Follow us on <b>Instagram</b>',
+    '3️⃣ ✅ Tap <b>I Joined — Unlock</b>',
+    '',
+    LINE,
+    '💎 <i>Free forever for channel members</i> 💎',
+  ].join('\n'), { reply_markup: joinKeyboard() });
 }
 
-async function sendMenu(chatId, name) {
-  const { commands } = require('./lib/commands');
-  const { buildMenu } = require('./lib/menu');
-  return send(chatId, buildMenu(config, commands, name || 'User'));
-}
-
-// Returns true when the user is blocked by the force-join gate (gate sent).
+// Returns true when blocked by the gate (gate message sent).
 async function blockedByGate(chatId, userId, pending) {
   if (!userId || (await isChannelMember(userId))) return false;
   if (pending.pair) pendingPair.set(userId, pending.pair);
@@ -132,96 +224,230 @@ async function blockedByGate(chatId, userId, pending) {
   return true;
 }
 
+// ── 📋 Menu ──────────────────────────────────────────────────────────
+async function sendMenu(chatId, name) {
+  const { commands } = require('./lib/commands');
+  const { buildMenu } = require('./lib/menu');
+  const menu = esc(buildMenu(config, commands, name || 'User'));
+  return send(chatId, `${header('Command Menu')}\n<pre>${menu}</pre>`, {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: '🔗 Pair WhatsApp', callback_data: 'pair' }],
+        homeRow(),
+      ],
+    },
+  });
+}
+
+// ── 🔗 Pairing wizard ────────────────────────────────────────────────
+async function askNumber(chatId, userId) {
+  if (userId) awaitingNumber.set(userId, chatId);
+  return send(chatId, [
+    header('🔗 Pair Your WhatsApp'),
+    '',
+    '📱 <b>Step 1 of 2</b> — send your WhatsApp number',
+    'with country code, just the number:',
+    '',
+    '👉 Example: <code>919876543210</code>',
+    '',
+    '💡 <i>Use a spare number if you have one —',
+    'the bot runs on that number.</i>',
+  ].join('\n'), { reply_markup: { inline_keyboard: [homeRow()] } });
+}
+
+function statusKeyboard(phone) {
+  return {
+    inline_keyboard: [
+      [{ text: '🔍 Check Status', callback_data: `status:${phone}` }],
+      [
+        { text: '🔁 Pair Again', callback_data: 'pair' },
+        { text: '📋 Menu', callback_data: 'menu' },
+      ],
+      homeRow(),
+    ],
+  };
+}
+
 async function handlePair(chatId, arg) {
   const target = String(arg || '').replace(/\D/g, '');
-  if (!target) {
-    return send(chatId,
-      '📱 Usage: /pair 91XXXXXXXXXX\n' +
-      'Send your own WhatsApp number with country code.\n' +
-      'Example: /pair 919876543210');
-  }
-  await send(chatId, `⏳ Generating pairing code for +${target}...`);
+  if (!target) return askNumber(chatId, null);
+  await send(chatId, [
+    header('⏳ Generating Your Code'),
+    '',
+    `📱 Number: <code>+${esc(target)}</code>`,
+    '⚙️ Starting your personal bot…',
+  ].join('\n'));
   try {
-    // Lazy require: pair -> handler -> commands, avoids any require cycle.
-    const { pairNumber } = require('./pair');
+    const { pairNumber } = require('./pair'); // lazy: avoids require cycle
     const { phone, code, status } = await pairNumber(target);
     if (status === 'connected') {
-      return send(chatId,
-        `✅ +${phone} is already connected!\n` +
-        'Send .menu in any WhatsApp chat to use your bot 🎉');
+      return send(chatId, [
+        header('✅ Already Connected'),
+        '',
+        `🎉 <code>+${esc(phone)}</code> is <b>live</b>, King!`,
+        'Send <code>.menu</code> in any WhatsApp chat 👑',
+      ].join('\n'), { reply_markup: statusKeyboard(phone) });
     }
     return send(chatId, [
-      `🔑 Pairing code for +${phone}: ${code}`,
+      header('🔑 Your Pairing Code'),
       '',
-      'Now on your phone:',
-      '1. Open WhatsApp → Settings → Linked devices',
-      '2. Tap Link a device',
-      '3. Tap Link with phone number instead',
-      `4. Enter the code: ${code}`,
+      `📱 Number: <code>+${esc(phone)}</code>`,
+      `🔑 Code (tap to copy): <code>${esc(code)}</code>`,
       '',
-      'Then send .menu in any WhatsApp chat 🎉',
-      '(Code expires fast — enter it now. If it fails, send /pair again.)',
-    ].join('\n'));
+      LINE,
+      '📱 <b>Step 2 of 2</b> — on your phone:',
+      '1️⃣ Open <b>WhatsApp</b> → ⚙️ <b>Settings</b>',
+      '2️⃣ Tap <b>Linked devices</b>',
+      '3️⃣ Tap <b>Link a device</b>',
+      '4️⃣ Tap <b>Link with phone number instead</b>',
+      `5️⃣ Enter the code: <code>${esc(code)}</code>`,
+      LINE,
+      '🎉 Then send <code>.menu</code> in any WhatsApp chat!',
+      '⏰ <i>Code expires fast — enter it now.',
+      'If it fails, tap Pair Again.</i>',
+    ].join('\n'), { reply_markup: statusKeyboard(phone) });
   } catch (e) {
-    return send(chatId, `❌ ${e.message}`);
+    return send(chatId, [
+      header('❌ Pairing Failed'),
+      '',
+      esc(e.message),
+      '',
+      '🔁 Tap <b>Pair Again</b> and check the number.',
+    ].join('\n'), {
+      reply_markup: { inline_keyboard: [[{ text: '🔁 Pair Again', callback_data: 'pair' }], homeRow()] },
+    });
   }
 }
 
-async function handleUpdate(update) {
-  if (update.callback_query) {
-    const cq = update.callback_query;
-    const chatId = cq.message?.chat?.id;
-    await tg('answerCallbackQuery', { callback_query_id: cq.id }).catch(() => {});
-    if (cq.data === 'check_join' && chatId) {
-      if (await isChannelMember(cq.from.id)) {
-        const pending = pendingPair.get(cq.from.id);
-        const pendingCmd = pendingStart.get(cq.from.id);
-        pendingPair.delete(cq.from.id);
-        pendingStart.delete(cq.from.id);
-        await send(chatId, '✅ Thanks for joining!');
-        if (pending) return handlePair(chatId, pending.arg);
-        if (pendingCmd?.cmd === 'menu') return sendMenu(chatId, pendingCmd.name);
-        return send(chatId, startText());
+async function handleStatus(chatId, phone) {
+  let status = 'unknown';
+  try {
+    status = require('./pair').pairStatus(phone).status;
+  } catch { /* pair module unavailable */ }
+  const lines = {
+    connected: ['✅ <b>CONNECTED &amp; LIVE!</b> 🎉', 'Send <code>.menu</code> in WhatsApp, King 👑'],
+    pairing: ['⏳ <b>Waiting for code entry…</b>', 'Enter <code>VIPMAMUN</code> in WhatsApp Linked devices, then check again.'],
+    saved: ['💾 <b>Session saved</b> — bot is restarting it.', 'Give it a few seconds, then check again.'],
+    closed: ['🔴 <b>Disconnected.</b>', 'Tap Pair Again to reconnect.'],
+    'not-paired': ['⚪ <b>Not paired yet.</b>', 'Tap Pair Again and enter the code.'],
+    invalid: ['❌ <b>Invalid number.</b>', 'Tap Pair Again with a correct number.'],
+  }[status] || ['❓ <b>Status unknown.</b>', 'Try checking again in a moment.'];
+  return send(chatId, [
+    header('🔍 Bot Status'),
+    '',
+    `📱 <code>+${esc(phone)}</code>`,
+    ...lines,
+  ].join('\n'), { reply_markup: statusKeyboard(phone) });
+}
+
+// ── 🎛️ Update handling ───────────────────────────────────────────────
+async function handleCallback(cq) {
+  const chatId = cq.message?.chat?.id;
+  const userId = cq.from?.id;
+  const name = cq.from?.first_name || 'King';
+  const data = cq.data || '';
+  const toast = (text) =>
+    tg('answerCallbackQuery', { callback_query_id: cq.id, text }).catch(() => {});
+  if (!chatId) return toast();
+
+  if (data === 'check_join') {
+    if (await isChannelMember(userId)) {
+      await toast('🔓 VIP access unlocked!');
+      const pending = pendingPair.get(userId);
+      const pendingCmd = pendingStart.get(userId);
+      pendingPair.delete(userId);
+      pendingStart.delete(userId);
+      await send(chatId, '✅ <b>Thanks for joining, King!</b> 👑');
+      if (pending) {
+        return pending.arg ? handlePair(chatId, pending.arg) : askNumber(chatId, userId);
       }
-      return sendJoinGate(chatId);
+      if (pendingCmd?.cmd === 'menu') return sendMenu(chatId, pendingCmd.name);
+      return sendStart(chatId, pendingCmd?.name || name);
     }
-    return;
+    await toast('🔒 Join the channel first!');
+    return sendJoinGate(chatId);
   }
+
+  if (data === 'home') {
+    await toast('🏠 Home');
+    if (await blockedByGate(chatId, userId, { start: { chatId, cmd: 'start', name } })) return;
+    return sendStart(chatId, name);
+  }
+  if (data === 'pair') {
+    await toast('🔗 Pair WhatsApp');
+    if (await blockedByGate(chatId, userId, { pair: { chatId, arg: '' } })) return;
+    return askNumber(chatId, userId);
+  }
+  if (data === 'menu') {
+    await toast('📋 Menu');
+    if (await blockedByGate(chatId, userId, { start: { chatId, cmd: 'menu', name } })) return;
+    return sendMenu(chatId, name);
+  }
+  if (data === 'owner') {
+    await toast('👑 Owner');
+    return send(chatId, ownerText(), { reply_markup: ownerKeyboard() });
+  }
+  if (data.startsWith('status:')) {
+    await toast('🔍 Checking…');
+    return handleStatus(chatId, data.slice('status:'.length));
+  }
+  return toast();
+}
+
+async function handleUpdate(update) {
+  if (update.callback_query) return handleCallback(update.callback_query);
   const msg = update.message;
   if (!msg || !msg.chat || typeof msg.text !== 'string') return;
   const chatId = msg.chat.id;
+  const userId = msg.from?.id;
+  const name = msg.from?.first_name || 'King';
   const text = msg.text.trim();
-  // "/pair@BotName 91..." in groups -> cmd "pair", arg "91..."
+
   const match = text.match(/^\/([a-zA-Z]+)(?:@\S+)?\s*([\s\S]*)$/);
   if (!match) {
-    return send(chatId, '👋 Send /start to see how to pair your WhatsApp bot.');
+    // Wizard: plain number message pairs. Also accept a bare number anytime.
+    const digits = text.replace(/\D/g, '');
+    const looksLikeNumber = /^\+?[\d\s-]{10,17}$/.test(text) &&
+      digits.length >= 10 && digits.length <= 15;
+    if (looksLikeNumber && (awaitingNumber.has(userId) || digits.length >= 11)) {
+      awaitingNumber.delete(userId);
+      if (await blockedByGate(chatId, userId, { pair: { chatId, arg: digits } })) return;
+      return handlePair(chatId, digits);
+    }
+    return send(chatId, [
+      header('👋 Hello, King!'),
+      '',
+      'Tap <b>🔗 Pair WhatsApp</b> to connect your bot,',
+      'or send /start for the full menu 👇',
+    ].join('\n'), { reply_markup: startKeyboard() });
   }
+
   const cmd = match[1].toLowerCase();
   const arg = (match[2] || '').trim();
-
-  const userId = msg.from?.id;
-  const name = msg.from?.first_name || 'User';
   if (cmd === 'start' || cmd === 'help' || cmd === 'menu') {
     if (await blockedByGate(chatId, userId, { start: { chatId, cmd, name } })) return;
-    return cmd === 'menu' ? sendMenu(chatId, name) : send(chatId, startText());
+    return cmd === 'menu' ? sendMenu(chatId, name) : sendStart(chatId, name);
   }
   if (cmd === 'pair') {
     if (await blockedByGate(chatId, userId, { pair: { chatId, arg } })) return;
-    return handlePair(chatId, arg);
+    return arg ? handlePair(chatId, arg) : askNumber(chatId, userId);
   }
-  if (cmd === 'owner') return send(chatId, ownerText());
-  return send(chatId, '❓ Unknown command. Send /start to see the list.');
+  if (cmd === 'owner') {
+    return send(chatId, ownerText(), { reply_markup: ownerKeyboard() });
+  }
+  return send(chatId, [
+    header('❓ Unknown Command'),
+    '',
+    'Tap a button below, King 👇',
+  ].join('\n'), { reply_markup: startKeyboard() });
 }
 
 async function pollLoop() {
   let delay = 1000;
   for (;;) {
     try {
-      // Long-poll: Telegram holds the request up to 30s until updates arrive.
       const updates = await tg('getUpdates', {
-        offset,
-        timeout: 30,
-        allowed_updates: ['message', 'callback_query'],
+        offset, timeout: 30, allowed_updates: ['message', 'callback_query'],
       }, 40000);
       delay = 1000;
       for (const update of updates) {
@@ -232,13 +458,11 @@ async function pollLoop() {
     } catch (e) {
       console.error('Telegram polling error:', e.message);
       await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 2, 30000); // back off, max 30s
+      delay = Math.min(delay * 2, 30000);
     }
   }
 }
 
-// Start the Telegram bot if TELEGRAM_TOKEN is set. Safe to call once;
-// returns true if started, false if no token (bot keeps running as before).
 async function startTelegram() {
   if (!TOKEN) {
     console.log('📨 Telegram bot off (set TELEGRAM_TOKEN to enable /pair from Telegram)');
@@ -247,15 +471,14 @@ async function startTelegram() {
   if (started) return true;
   started = true;
   try {
-    // Long-polling and webhooks can't run together — clear any old webhook.
     await tg('deleteWebhook', { drop_pending_updates: false }).catch(() => {});
     const me = await tg('getMe');
     await tg('setMyCommands', {
       commands: [
-        { command: 'start', description: 'How to pair your WhatsApp bot' },
-        { command: 'pair', description: 'Pair: /pair 91XXXXXXXXXX' },
-        { command: 'menu', description: 'All WhatsApp bot commands' },
-        { command: 'owner', description: 'Owner contact' },
+        { command: 'start', description: '👑 VIP MAMUN Bot — home' },
+        { command: 'pair', description: '🔗 Pair your WhatsApp bot' },
+        { command: 'menu', description: '📋 All WhatsApp bot commands' },
+        { command: 'owner', description: '👑 Owner contact' },
       ],
     }).catch(() => {});
     console.log(`📨 Telegram bot @${me.username} started — /pair <number> gives code VIPMAMUN`);
@@ -264,7 +487,7 @@ async function startTelegram() {
     started = false;
     return false;
   }
-  pollLoop(); // runs forever in background
+  pollLoop();
   return true;
 }
 
