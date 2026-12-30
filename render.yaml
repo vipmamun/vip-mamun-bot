@@ -1,0 +1,14 @@
+# VIP MAMUN Bot — free Render web service
+# Deploy: Render Dashboard → New → Blueprint → connect this repo.
+services:
+  - type: web
+    name: vip-mamun-bot
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node index.js
+    envVars:
+      - key: PHONE_NUMBER
+        sync: false # set in Render dashboard: 91XXXXXXXXXX (country code + number)
+      - key: OWNER_NUMBER
+        sync: false # set in Render dashboard: owner's number, digits only

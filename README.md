@@ -45,6 +45,27 @@ Keep Termux open while the bot runs. Session is saved in the `session/` folder, 
 
 ⚠️ Use a spare number if possible — unofficial bots can get a number banned by WhatsApp.
 
+## ☁️ Free hosting on Render (24/7, no Termux needed)
+
+1. Push this repo to GitHub.
+2. Go to [render.com](https://render.com) → sign up (free) → **New → Blueprint** → connect the repo. Render reads `render.yaml` automatically (free web service, build `npm install`, start `node index.js`).
+   - Or manually: **New → Web Service** → connect repo → Runtime **Node**, Build `npm install`, Start `node index.js`, Instance type **Free**.
+3. In the service's **Environment** tab, set:
+   - `PHONE_NUMBER` = `91XXXXXXXXXX` (bot number, country code + number, digits only)
+   - `OWNER_NUMBER` = `91XXXXXXXXXX` (your number)
+4. Deploy, then open **Logs** — a **pairing code** will appear. On WhatsApp: **Settings → Linked devices → Link a device → Link with phone number instead** → enter the code.
+5. Your bot URL will look like `https://vip-mamun-bot.onrender.com` — opening it shows `VIP MAMUN Bot alive`.
+
+> ⚠️ **Free tier sleeps after ~15 minutes** with no web traffic, and the bot stops while asleep. Also the free filesystem is temporary: on restart/redeploy the `session/` folder is wiped, so you may need to pair again.
+
+### Keep it awake with UptimeRobot (free)
+
+1. Go to [uptimerobot.com](https://uptimerobot.com) → sign up (free).
+2. **Add New Monitor** → Monitor Type **HTTP(s)** → URL = your Render URL (`https://vip-mamun-bot.onrender.com`) → Monitoring Interval **5 minutes**.
+3. Save. UptimeRobot pings the keep-alive server every 5 minutes, so Render stays awake and the bot keeps running.
+
+> Note: `.song/.video/.sticker` need `yt-dlp` + `ffmpeg`. The plain Node runtime on Render doesn't include them — those commands will reply with install steps. To get them, deploy with the included **Dockerfile** (Render → Runtime **Docker**) instead.
+
 ## 🎵 .song / .video setup (yt-dlp)
 
 `.song <name>` searches YouTube and sends the audio as mp3. `.video <name>` sends mp4 (60 MB limit).

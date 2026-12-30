@@ -1,8 +1,17 @@
 // VIP MAMUN Bot — WhatsApp group bot (Baileys)
 // Login: pairing code. Set PHONE_NUMBER=91XXXXXXXXXX (country code + number) or pass as arg:
 //   node index.js 91XXXXXXXXXX
+const http = require('http');
 const config = require('./config');
 const { handleMessage, handleParticipants } = require('./lib/handler');
+
+// Tiny keep-alive HTTP server for free hosting (Render etc.) — also the
+// target for UptimeRobot pings so the free instance does not sleep.
+const PORT = process.env.PORT || 3000;
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('VIP MAMUN Bot alive');
+}).listen(PORT, () => console.log(`🌐 Keep-alive server on port ${PORT}`));
 
 async function start() {
   let baileys;
