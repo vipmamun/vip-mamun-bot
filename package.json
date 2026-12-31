@@ -4,7 +4,7 @@
     "@whiskeysockets/baileys": "^6.7.18",
     "pino": "^9.0.0"
   },
-  "description": "VIP MAMUN Bot - WhatsApp group bot, 175+ commands, AI, Telegram pairing, by VIP MAMUN",
+  "description": "VIP MAMUN Bot - WhatsApp group bot, 349 commands, AI, premium menu, Telegram pairing, by VIP MAMUN",
   "engines": {
     "node": ">=18"
   },
@@ -15,5 +15,5 @@
     "demo": "node demo.js",
     "start": "node index.js"
   },
-  "version": "2.1.0"
+  "version": "2.2.0"
 }

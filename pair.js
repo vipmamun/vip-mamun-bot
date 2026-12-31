@@ -235,7 +235,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   } = baileys;
   const pino = require('pino');
   // Lazy require: handler -> commands -> (lazy) pair, avoids a cycle.
-  const { handleMessage, handleParticipants, getCachedMessage } = require('./lib/handler');
+  const { handleMessage, handleParticipants, handleMessageUpdate, getCachedMessage } = require('./lib/handler');
   const store = require('./lib/store');
 
   const authFolder = folder || sessionFolder(phone);
@@ -336,6 +336,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
     }
   });
   sock.ev.on('group-participants.update', (u) => handleParticipants(sock, u));
+  sock.ev.on('messages.update', (updates) => handleMessageUpdate(sock, updates));
 
   // Code ONLY when explicitly asked for (user just tapped Pair and gave
   // the number). Boot and reconnect pass requestCode:false.

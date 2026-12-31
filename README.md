@@ -1,6 +1,6 @@
 # 👑 VIP MAMUN Bot
 
-WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, fancy boxed menu, 174+ commands (v2.1.0).
+WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, premium boxed menu, **349 commands** (512 with aliases, v2.2.0).
 
 - 🌐 **.public** — everyone can use menu/commands
 - 🔒 **.private** — only owner can use commands (owner commands are always owner-only)
@@ -13,10 +13,24 @@ WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, fancy boxed menu, 174+
 - 🎵 Downloader: `.song <name>` sends mp3, `.video <name>` sends mp4 (max 55 MB, auto quality/compress) — needs yt-dlp (below)
 - 🖼️ Media: `.sticker` (reply image), `.toimage` (reply sticker), `.tomp3` (reply video/audio), `.vv` view-once, `.ssweb <url>` screenshot — needs ffmpeg
 - 🛠️ Tools: `.calc .qr .font .password .shorturl .weather .translate .define .news`
-- 🤗 30 reaction commands: `.hug .kiss .slap .pat ...`
+- 🤗 53 reaction GIF commands: `.hug .kiss .slap .pat .bleh .yeet ...`
 - 👑 Owner: `.public .private .mode .broadcast .block .unblock .leave`
 
-> Note: `.ig/.tiktok/.fb` etc. give search links. Only download content you have the right to use.
+> Note: only download content you have the right to use.
+
+## ✨ v2.2.0 (Krishna-style pack, VIP MAMUN branding)
+- 🎵 `.song/.play/.ytmp3`, 🎬 `.video/.mp4/.ytmp4/.video2` — instant progress reply, separate queues, deadlines, Bengali errors, 55MB cap
+- 🎨 `.img <text>` AI image (any language) + `.gimg <keyword>` image search; `.groq/.gemini` AI
+- 🌸 Anime: `.waifu .neko .itachi .naruto .nezuko .miku .itori .astatus .couplepp`
+- 🛡️ Anti suite: `.antiall .antibot .antiemoji .antifake .antimention .antiword .panic .protection .rules/.setrules .setwarn .autoadmin` — modes `on/off/delete/warn/kick`
+- 📥 Downloader: `.fb .insta .tiktok .twitter <link>`, `.gitclone`, `.spotify/.spotifysearch`, `.sendaudio/.sendvideo`, `.apk` search
+- ✨ Ephoto: 33 local text effects (`.ephoto` list, e.g. `.luxurygold VIP MAMUN`) — needs ffmpeg + fonts-dejavu-core (in Dockerfile)
+- 🙏 Devotion: `.gitaquotes .gitaverse .gitachapter .krishnaquotes .ramayanaquotes .bibleverse .quranverse .quranchapter`
+- 👥 Group: `.desc .subject .disappear .pinmsg/.unpin .vcf .rtag .totag .getgcpp/.setgcpp .inviteuser .announce .gstatus`
+- 🔎 Search: `.google .wiki .npm .ytsearch .gifsearch .unsplash .wallpapers .bbc`
+- 🧰 Tools: `.attp/.ttp .emojimix .readqr .rename .tinyurl/.vgd/.cleanuri .sspc/.ssphone/.sstablet .get .checknumber .url` (media→link)
+- 👑 Owner: `.autoreact .autoread .autotyping .autostatus .antiedit .blocklist .listgc .whois .raw .save .broadcastmedia .smartbroadcast`
+- 👁️ `.vv/.vv2/.😀/.😂` view-once. Premium boxed replies everywhere; animation video ONLY on `.menu`.
 > 🤖 `.ai <question>` free AI (Pollinations + fallbacks, no key). `.checkbot` lists confirmed VIP MAMUN bots + suspected other bots in group. `.mamun` owner profile card. Typo dot commands get did-you-mean suggestions. `.antistatus` (default ON) deletes group status + kicks poster (bot must be admin). `.vv` auto-saves view-once on arrival.
 
 ## ▶️ Demo (no login needed)
