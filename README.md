@@ -1,6 +1,6 @@
 # 👑 VIP MAMUN Bot
 
-WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, fancy boxed menu, 135+ commands.
+WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, fancy boxed menu, 174+ commands (v2.1.0).
 
 - 🌐 **.public** — everyone can use menu/commands
 - 🔒 **.private** — only owner can use commands (owner commands are always owner-only)
@@ -10,13 +10,14 @@ WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, fancy boxed menu, 135+
 - 🎮 Games/fun: `.dice .coin .slots .tictactoe .snake .guess .rps .ludo .truth .dare .ship .8ball .joke .quote .fact`
 - 🛡️ More protection: `.antisticker .antivoice .antimedia on/off` (delete + warn, 3 warns = kick), `.antidelete on/off`
 - 📊 Group extras: `.poll Question | A | B`, `.groupstats`, `.everyone`, `.approve/.reject/.requests` (join requests)
-- 🎵 Downloader: `.song <name>` sends mp3, `.video <name>` sends mp4 (max 60 MB) — needs yt-dlp (below)
+- 🎵 Downloader: `.song <name>` sends mp3, `.video <name>` sends mp4 (max 55 MB, auto quality/compress) — needs yt-dlp (below)
 - 🖼️ Media: `.sticker` (reply image), `.toimage` (reply sticker), `.tomp3` (reply video/audio), `.vv` view-once, `.ssweb <url>` screenshot — needs ffmpeg
 - 🛠️ Tools: `.calc .qr .font .password .shorturl .weather .translate .define .news`
 - 🤗 30 reaction commands: `.hug .kiss .slap .pat ...`
 - 👑 Owner: `.public .private .mode .broadcast .block .unblock .leave`
 
-> Note: `.ig/.tiktok/.fb` etc. give search links. `.gpt/.copilot` need an AI API key. Only download content you have the right to use.
+> Note: `.ig/.tiktok/.fb` etc. give search links. Only download content you have the right to use.
+> 🤖 `.ai <question>` free AI (Pollinations + fallbacks, no key). `.checkbot` lists confirmed VIP MAMUN bots + suspected other bots in group. `.mamun` owner profile card. Typo dot commands get did-you-mean suggestions. `.antistatus` (default ON) deletes group status + kicks poster (bot must be admin). `.vv` auto-saves view-once on arrival.
 
 ## ▶️ Demo (no login needed)
 

@@ -16,6 +16,7 @@ const members = [
   { id: OWNER, admin: 'superadmin' },
   { id: RAHUL, admin: null },
   { id: SPAMMER, admin: null },
+  { id: '915555555555@s.whatsapp.net', admin: null },
 ];
 
 // Mock WhatsApp socket
@@ -99,6 +100,14 @@ async function say(sender, text, name) {
   console.log('\n--- Member leaves ---');
   await handleParticipants(sock, { id: GROUP, participants: ['916666666666@s.whatsapp.net'], action: 'remove' });
 
+  await say(RAHUL, '.mamun', 'Rahul');
+  await say(RAHUL, '.vp', 'Rahul (typo, should suggest .vv)');
+  await say(RAHUL, 'hello no dot no suggestion', 'Rahul');
+  await say(RAHUL, '.ai', 'Rahul (usage)');
+  await say(SPAMMER, '!menu', 'Spammer (other bot command, tracked)');
+  await say(OWNER, '.checkbot', 'VIP MAMUN');
+  console.log('\n--- Group status by member (antistatus kick) ---');
+  await handleMessage(sock, { key: { remoteJid: GROUP, participant: '915555555555@s.whatsapp.net', id: 'status1', fromMe: false }, pushName: 'StatusPoster', message: { groupStatusMessageV2: { message: { imageMessage: {} } } } });
   await say(OWNER, '.antilink on', 'VIP MAMUN');
   await say(SPAMMER, 'join my group https://chat.whatsapp.com/evil', 'Spammer');
 
