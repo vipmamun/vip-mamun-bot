@@ -10,11 +10,13 @@ try { require('fs').unlinkSync(process.env.BOT_DATA_FILE); } catch {}
 const Module = require('module');
 const origLoad = Module._load;
 let dlDelayMs = 0;
+let dlFailNext = 0;
 Module._load = function (request, ...rest) {
   if (request === '@whiskeysockets/baileys') {
     return {
       downloadMediaMessage: async (msg) => {
         if (dlDelayMs) await new Promise((r) => setTimeout(r, dlDelayMs));
+        if (dlFailNext > 0) { dlFailNext--; throw new Error('simulated CDN hang/fail'); }
         const inner = msg.message || {};
         const media = inner.imageMessage || inner.videoMessage;
         if (!media) throw new Error('no media in message');
@@ -146,6 +148,28 @@ const textOf = (out) => out.map((s) => s.content.text || s.content.caption || ''
   // 11. emoji alias .😀 reply
   out = await scenario('emoji', '1111@g.us', { viewOnceMessageV2: { message: { imageMessage: imgMedia('k11') } } }, '.😀');
   check('11. .😀 alias opens view-once', hasMedia(out, 'image'), textOf(out).slice(0, 90));
+
+
+  // 12. unknown/future wrapper around viewOnce (deep detection)
+  out = await scenario('future', '1212@g.us', { futureProofMessage: { message: { viewOnceMessageV2: { message: { imageMessage: imgMedia('k12') } } } } }, '.vv');
+  check('12. unknown wrapper deep view-once detection', hasMedia(out, 'image'), textOf(out).slice(0, 90));
+
+  // 13. auto-save download fails at arrival -> .vv retries from recent original
+  dlFailNext = 3; // original + inner + reupload attempts at arrival all fail
+  out = await scenario('retry', '1313@g.us', { viewOnceMessageV2: { message: { imageMessage: imgMedia('k13') } } }, '.vv', { waitMs: 120 });
+  check('13. cache-miss but recent-store retry downloads', hasMedia(out, 'image'), textOf(out).slice(0, 90));
+
+  // 14. lid participant stanza lookup (group lid addressing)
+  const before14 = sent.length;
+  await handleMessage(sock, { key: { remoteJid: '1414@g.us', participant: '123456@lid', participantAlt: MEMBER, id: 'VOLID1', fromMe: false }, pushName: 'M', message: { viewOnceMessageV2: { message: { imageMessage: imgMedia('k14') } } } });
+  await sleep(60);
+  await handleMessage(sock, { key: { remoteJid: '1414@g.us', participant: '999@lid', id: 'CMDLID', fromMe: false }, pushName: 'M', message: { extendedTextMessage: { text: '.vv', contextInfo: { stanzaId: 'VOLID1', participant: '123456@lid', quotedMessage: { viewOnceMessageV2: { message: strippedImg() } } } } } });
+  out = sent.slice(before14);
+  check('14. lid participant stanza lookup', hasMedia(out, 'image'), textOf(out).slice(0, 90));
+
+  // 15. bare imageMessage viewOnce:true, no wrapper (modern WA shape)
+  out = await scenario('bare', '1515@g.us', { imageMessage: imgMedia('k15') }, '.vv');
+  check('15. bare imageMessage viewOnce:true', hasMedia(out, 'image'), textOf(out).slice(0, 90));
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

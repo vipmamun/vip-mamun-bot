@@ -1,6 +1,6 @@
 # 👑 VIP MAMUN Bot
 
-WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, premium boxed menu, **349 commands** (512 with aliases, v2.2.1).
+WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, premium boxed menu, **349 commands** (512 with aliases, v2.2.2).
 
 - 🌐 **.public** — everyone can use menu/commands
 - 🔒 **.private** — only owner can use commands (owner commands are always owner-only)
@@ -17,6 +17,10 @@ WhatsApp group bot by **VIP MAMUN** — dot (`.`) prefix, premium boxed menu, **
 - 👑 Owner: `.public .private .mode .broadcast .block .unblock .leave`
 
 > Note: only download content you have the right to use.
+
+## 🔧 v2.2.2 (A-to-Z fix: .vv + .song/.video)
+- `.vv`: deep view-once detection (any wrapper), cache-first on arrival, download variants (original/inner/reupload) with timeouts, recent-message store retry at .vv time, detailed `[vv]` logs, flood-guard/history-sync caching
+- `.song/.video`: if top search result is DRM/403/bot-blocked, automatically tries next search results (up to 8) with progress note; clearer Bengali errors
 
 ## 👁️ v2.2.1 (.vv view-once fix)
 - `.vv` reply to view-once OR bare `.vv` = latest view-once in chat; `.vv2/.😀/.😂` aliases

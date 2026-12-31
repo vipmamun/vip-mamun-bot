@@ -322,9 +322,13 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
       for (const m of (messages || []).slice(-200)) cacheOnlyMessage(sock, m);
       return;
     }
-    if (type !== 'notify') return;
+    if (type !== 'notify') {
+      // prepend/other sync types: cache view-once, never run commands.
+      for (const m of (messages || []).slice(-200)) cacheOnlyMessage(sock, m);
+      return;
+    }
     for (const m of messages) {
-      if (inflight >= 30) continue; // flood guard per session
+      if (inflight >= 30) { cacheOnlyMessage(sock, m); continue; } // flood guard: still auto-save view-once
       inflight++;
       handleMessage(sock, m).catch((e) => console.error('handleMessage:', e.message))
         .finally(() => { inflight--; });
