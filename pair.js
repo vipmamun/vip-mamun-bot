@@ -235,7 +235,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   } = baileys;
   const pino = require('pino');
   // Lazy require: handler -> commands -> (lazy) pair, avoids a cycle.
-  const { handleMessage, handleParticipants, handleMessageUpdate, getCachedMessage } = require('./lib/handler');
+  const { handleMessage, handleParticipants, handleMessageUpdate, getCachedMessage, cacheOnlyMessage } = require('./lib/handler');
   const store = require('./lib/store');
 
   const authFolder = folder || sessionFolder(phone);
@@ -315,6 +315,13 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   });
   let inflight = 0;
   sock.ev.on('messages.upsert', ({ messages, type }) => {
+    if (type === 'append') {
+      // History sync / reconnect catch-up: cache view-once media only
+      // (so .vv works for view-once sent while bot was offline/re-pairing),
+      // never run commands from old messages.
+      for (const m of (messages || []).slice(-200)) cacheOnlyMessage(sock, m);
+      return;
+    }
     if (type !== 'notify') return;
     for (const m of messages) {
       if (inflight >= 30) continue; // flood guard per session
