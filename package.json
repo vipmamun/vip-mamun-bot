@@ -15,5 +15,5 @@
     "demo": "node demo.js",
     "start": "node index.js"
   },
-  "version": "2.2.2"
+  "version": "2.2.3"
 }

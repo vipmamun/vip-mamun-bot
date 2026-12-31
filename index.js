@@ -6,6 +6,14 @@
 //   WhatsApp:  .pair 91XXXXXXXXXX
 //   Telegram:  /pair 91XXXXXXXXXX  (needs TELEGRAM_TOKEN env, see telegram.js)
 // Each user runs in sessions/<number>/ with their own bot socket.
+// Crash guard (v2.2.3): Baileys decrypt/retry errors (bad-request in
+// sendRetryRequest) must never kill the whole bot for everyone.
+process.on('unhandledRejection', (err) => {
+  console.error('[guard] unhandledRejection (ignored):', err && err.message ? err.message : err);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[guard] uncaughtException (ignored):', err && err.message ? err.message : err);
+});
 const http = require('http');
 const config = require('./config');
 const { startSession, restoreSessions, handlePairRequest, normalizePhone } = require('./pair');
