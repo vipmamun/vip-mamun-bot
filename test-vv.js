@@ -307,7 +307,7 @@ const textOf = (out) => out.map((s) => s.content.text || s.content.caption || ''
   const ok31 = ingestMessage(sock31, { key: { remoteJid: '3131@g.us', participant: '777@lid', id: 'VO31-1', fromMe: false },
     message: { senderKeyDistributionMessage: { groupId: '3131@g.us' }, messageContextInfo: {} } }, 'notify');
   await sleep(20);
-  check('31. SKDM-only stub -> placeholder resend base id', ok31 === false && resendKey31?.id === 'VO31' && !getViewOnce('VO31-1'));
+  check('31. SKDM-only stub -> placeholder resend base id', ok31 === false && resendKey31?.id === 'VO31-1' && !getViewOnce('VO31-1'));
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);

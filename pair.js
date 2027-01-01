@@ -236,6 +236,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
     makeCacheableSignalKeyStore,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    Browsers,
   } = baileys;
   const pino = require('pino');
   // Lazy require: handler -> commands -> (lazy) pair, avoids a cycle.
@@ -271,12 +272,24 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
     },
     logger,
     printQRInTerminal: false,
-    browser: ['Ubuntu', 'Chrome', '20.0.04'],
+    // v2.2.8 .vv ROOT CAUSE: WhatsApp withholds view-once media from
+    // web-class companions (Ubuntu/Chrome) — only SKDM stub arrives,
+    // placeholder resend never delivers view-once (Baileys wiki:
+    // view_once_unavailable_fanout; phone won't share view-once).
+    // Android companion identity receives view-once fanout.
+    // Requires RE-PAIR after deploy. WA_BROWSER=web to revert.
+    browser: (process.env.WA_BROWSER === 'web' || !Browsers?.android)
+      ? ['Ubuntu', 'Chrome', '20.0.04']
+      : Browsers.android('13'),
     syncFullHistory: false,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
     msgRetryCounterCache,
-    getMessage: async (key) => getCachedMessage(key) || undefined,
+    getMessage: async (key) => {
+      const msg = getCachedMessage(key);
+      // Baileys 7: only return when fromMe matches the key.
+      return msg && (!!key.fromMe) ? msg : (msg && key.fromMe === undefined ? msg : undefined);
+    },
   });
 
   const registered = !!sock.authState.creds.registered;
