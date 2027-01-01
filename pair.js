@@ -223,13 +223,17 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
 
   let baileys;
   try {
-    baileys = require('@whiskeysockets/baileys');
-  } catch {
-    throw new Error('Baileys not installed. Run: npm install');
+    // v2.2.7: Baileys 7.x (ESM-only) — 6.7 legacy cannot decrypt
+    // LID-participant group sender-key messages (live .vv evidence:
+    // senderKeyDistributionMessage-only arrival + bad-request).
+    baileys = await require('./lib/baileys').loadBaileys();
+  } catch (e) {
+    throw new Error('Baileys not installed. Run: npm install (' + e.message + ')');
   }
   const {
     default: makeWASocket,
     useMultiFileAuthState,
+    makeCacheableSignalKeyStore,
     DisconnectReason,
     fetchLatestBaileysVersion,
   } = baileys;
@@ -254,12 +258,18 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
     set: (k, v) => { retryCache.set(k, v); if (retryCache.size > 2000) retryCache.delete(retryCache.keys().next().value); },
     del: (k) => retryCache.delete(k),
   };
+  const logger = pino({ level: process.env.BAILEYS_LOG_LEVEL || 'warn' });
   const sock = makeWASocket({
     version,
-    auth: state,
-    // warn (not silent): decrypt/session failures must be visible in
-    // Railway logs, otherwise .vv failures are undiagnosable.
-    logger: pino({ level: process.env.BAILEYS_LOG_LEVEL || 'warn' }),
+    // v2.2.7: cacheable signal key store (official Baileys pattern).
+    // Raw multi-file store has write-then-read races: a sender key
+    // just distributed (SKDM) may not be visible to the group decrypt
+    // that immediately follows -> senderKeyDistribution-only stub.
+    auth: {
+      creds: state.creds,
+      keys: makeCacheableSignalKeyStore(state.keys, logger),
+    },
+    logger,
     printQRInTerminal: false,
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
     syncFullHistory: false,

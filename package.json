@@ -1,12 +1,12 @@
 {
   "author": "VIP MAMUN",
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.7.18",
+    "@whiskeysockets/baileys": "^7.4.0",
     "pino": "^9.0.0"
   },
   "description": "VIP MAMUN Bot - WhatsApp group bot, 349 commands, AI, premium menu, Telegram pairing, by VIP MAMUN",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "license": "MIT",
   "main": "index.js",
@@ -15,5 +15,5 @@
     "demo": "node demo.js",
     "start": "node index.js"
   },
-  "version": "2.2.6"
+  "version": "2.2.7"
 }
