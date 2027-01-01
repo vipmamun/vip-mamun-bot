@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const config = require('./config');
+const activity = require('./lib/activity');
 
 const PAIR_CODE = 'VIPMAMUN';
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
@@ -314,6 +315,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
       entry.status = 'connected';
       clearPairWindow(phone); // linked — window done
       console.log(`✅ ${config.botName} connected for ${phone}! Mode: ${config.mode}, prefix: ${config.prefix}`);
+      activity.recordPair({ phone, source: 'session', status: 'connected' });
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -402,22 +404,30 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
 // gave their number, so generate the code now. Returns { phone, code,
 // status }. Main number: fresh code on the single main socket, status
 // 'main'. Other numbers: their own socket + fresh code.
-async function pairNumber(rawPhone) {
+async function pairNumber(rawPhone, source = 'whatsapp') {
   const phone = normalizePhone(rawPhone);
   if (!phone) throw new Error('Enter a valid WhatsApp number with country code, e.g. 919876543210');
-  if (isMainPhone(phone)) return requestMainPairingCode();
+  try {
+  if (isMainPhone(phone)) { const r = await requestMainPairingCode(); activity.recordPair({ phone, source, status: r.status }); return r; }
   const existing = sessions.get(phone);
   if (existing && existing.status === 'connected') {
+    activity.recordPair({ phone, source, status: 'connected' });
     return { phone, code: PAIR_CODE, status: 'connected' };
   }
   if (existing && existing.status !== 'closed') {
     openPairWindow(phone, { folder: existing.folder, isMain: existing.isMain });
     const code = await requestPairingCodeNow(existing);
+    activity.recordPair({ phone, source, status: existing.status });
     return { phone, code, status: existing.status };
   }
   openPairWindow(phone, {});
   const entry = await startSession(phone, { requestCode: true });
+  activity.recordPair({ phone, source, status: entry.status });
   return { phone, code: entry.code || PAIR_CODE, status: entry.status };
+  } catch (e) {
+    activity.recordPair({ phone, source, status: 'failed', error: String(e.message || e).slice(0, 200) });
+    throw e;
+  }
 }
 
 function pairStatus(rawPhone) {
@@ -533,7 +543,7 @@ function handlePairRequest(req, res) {
         let phone = '';
         try { phone = JSON.parse(body).phone; }
         catch { phone = new URLSearchParams(body).get('phone'); }
-        const result = await pairNumber(phone);
+        const result = await pairNumber(phone, 'web');
         sendJson(res, 200, result);
       } catch (e) {
         sendJson(res, 400, { error: e.message });
@@ -544,7 +554,29 @@ function handlePairRequest(req, res) {
   return false;
 }
 
+function getSessionsInfo() {
+  const out = [];
+  const seen = new Set();
+  for (const [phone, e] of sessions) {
+    seen.add(phone);
+    out.push({ phone, status: e.status === 'waiting' ? 'not-paired' : e.status, isMain: !!e.isMain, startedAt: e.startedAt });
+  }
+  // Saved-but-not-running sessions on disk
+  try {
+    for (const dir of fs.readdirSync(SESSIONS_DIR)) {
+      const phone = normalizePhone(dir);
+      if (!phone || phone !== dir || seen.has(phone)) continue;
+      if (fs.existsSync(path.join(SESSIONS_DIR, dir, 'creds.json')))
+        out.push({ phone, status: 'saved', isMain: false, startedAt: 0 });
+    }
+  } catch {}
+  const main = mainPhone();
+  if (main && !seen.has(main)) out.push({ phone: main, status: 'not-paired', isMain: true, startedAt: 0 });
+  return out.sort((a, b) => (b.isMain - a.isMain) || a.phone.localeCompare(b.phone));
+}
+
 module.exports = {
+  getSessionsInfo,
   PAIR_CODE,
   normalizePhone,
   mainPhone,

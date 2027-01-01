@@ -17,15 +17,18 @@ process.on('uncaughtException', (err) => {
 const http = require('http');
 const config = require('./config');
 const { startSession, restoreSessions, handlePairRequest, normalizePhone } = require('./pair');
+const { handleAdminRequest } = require('./lib/admin');
+require('./lib/activity').captureConsole();
 
 // Keep-alive HTTP server for free hosting (Render/Railway etc.) — also
 // serves the /pair page and is the target for UptimeRobot pings.
 const PORT = process.env.PORT || 3000;
 http.createServer((req, res) => {
+  if (handleAdminRequest(req, res)) return;
   if (handlePairRequest(req, res)) return;
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('VIP MAMUN Bot alive — pair your own bot at /pair');
-}).listen(PORT, () => console.log(`🌐 Keep-alive + pair server on port ${PORT} (/pair)`));
+}).listen(PORT, () => console.log(`🌐 Keep-alive + pair server on port ${PORT} (/pair, /admin)`));
 
 async function start() {
   // Main bot (owner's number, original session folder)

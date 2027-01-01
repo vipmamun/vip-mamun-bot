@@ -128,7 +128,7 @@ async function handlePair(chatId, arg) {
   })();
   try {
     const { pairNumber } = require('./pair');
-    const [{ phone, code, status }] = await Promise.all([pairNumber(target), animate]);
+    const [{ phone, code, status }] = await Promise.all([pairNumber(target, 'telegram'), animate]);
     if (progressMsg) {
       await tg('editMessageText', {
         chat_id: chatId, message_id: progressMsg.message_id, parse_mode: 'HTML',
