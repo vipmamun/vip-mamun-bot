@@ -235,7 +235,7 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   } = baileys;
   const pino = require('pino');
   // Lazy require: handler -> commands -> (lazy) pair, avoids a cycle.
-  const { handleMessage, handleParticipants, handleMessageUpdate, getCachedMessage, cacheOnlyMessage } = require('./lib/handler');
+  const { handleMessage, handleParticipants, handleMessageUpdate, getCachedMessage, ingestMessage } = require('./lib/handler');
   const store = require('./lib/store');
 
   const authFolder = folder || sessionFolder(phone);
@@ -243,15 +243,29 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   const { state, saveCreds } = await useMultiFileAuthState(authFolder);
   if (!global.__baileysVersion) global.__baileysVersion = fetchLatestBaileysVersion().then(v => v.version).catch(() => undefined);
   const version = await global.__baileysVersion;
+  // v2.2.6: msgRetryCounterCache is REQUIRED for Baileys retry receipts
+  // to work (decrypt/sender-key failures ask sender to re-encrypt).
+  // Without it undecryptable group messages (incl. view-once) are
+  // silently dropped — live evidence: other-sender view-once never
+  // produced a [vv] seen line while fromMe media cached fine.
+  const retryCache = new Map();
+  const msgRetryCounterCache = {
+    get: (k) => retryCache.get(k),
+    set: (k, v) => { retryCache.set(k, v); if (retryCache.size > 2000) retryCache.delete(retryCache.keys().next().value); },
+    del: (k) => retryCache.delete(k),
+  };
   const sock = makeWASocket({
     version,
     auth: state,
-    logger: pino({ level: 'silent' }),
+    // warn (not silent): decrypt/session failures must be visible in
+    // Railway logs, otherwise .vv failures are undiagnosable.
+    logger: pino({ level: process.env.BAILEYS_LOG_LEVEL || 'warn' }),
     printQRInTerminal: false,
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
     syncFullHistory: false,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
+    msgRetryCounterCache,
     getMessage: async (key) => getCachedMessage(key) || undefined,
   });
 
@@ -315,24 +329,25 @@ async function startSession(phone, { folder, isMain = false, requestCode = false
   });
   let inflight = 0;
   sock.ev.on('messages.upsert', ({ messages, type }) => {
-    if (type === 'append') {
-      // History sync / reconnect catch-up: cache view-once media only
-      // (so .vv works for view-once sent while bot was offline/re-pairing),
-      // never run commands from old messages.
-      for (const m of (messages || []).slice(-200)) cacheOnlyMessage(sock, m);
-      return;
-    }
-    if (type !== 'notify') {
-      // prepend/other sync types: cache view-once, never run commands.
-      for (const m of (messages || []).slice(-200)) cacheOnlyMessage(sock, m);
-      return;
-    }
-    for (const m of messages) {
-      if (inflight >= 30) { cacheOnlyMessage(sock, m); continue; } // flood guard: still auto-save view-once
+    // v2.2.6: INGEST FIRST for every message of every type, synchronously,
+    // before any filter/handling — cache media + [msg] diagnostic log +
+    // placeholder-resend for decrypt-failure arrivals. Commands only
+    // from live 'notify' messages.
+    const list = type === 'notify' ? (messages || []) : (messages || []).slice(-200);
+    for (const m of list) ingestMessage(sock, m, type);
+    if (type !== 'notify') return; // append/prepend: cache only, no commands
+    for (const m of list) {
+      if (!m.message) continue;
+      if (inflight >= 30) continue; // flood guard: already ingested/cached
       inflight++;
       handleMessage(sock, m).catch((e) => console.error('handleMessage:', e.message))
         .finally(() => { inflight--; });
     }
+  });
+  // History sync can also carry view-once sent while offline: ingest
+  // (cache only) so .vv reply lookup can hit.
+  sock.ev.on('messaging-history.set', ({ messages }) => {
+    for (const m of (messages || []).slice(-200)) ingestMessage(sock, m, 'history');
   });
   // Anti-call: reject incoming calls when owner turned .anticall on
   sock.ev.on('call', async (calls) => {
